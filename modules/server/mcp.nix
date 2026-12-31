@@ -20,7 +20,10 @@
       cfg = config.fleet.mcp;
       docker = "${config.virtualisation.docker.package}/bin/docker";
 
-      # Bump a package here (or via Renovate) and the next deploy builds a new image.
+      # Bump a package here and the next deploy builds a new image. Bump depsBefore with it, to a date after the package's release.
+      # depsBefore pins the dependencies: pip and npm ignore anything published later. Without it a rebuild takes the newest
+      # versions, and a newer unifi-core removed a module that unifi-network-mcp 0.26.1 and unifi-protect-mcp 0.7.5 import.
+      depsBefore = "2026-12-20T00:00:00Z";
       catalog = {
         nixos = {
           package = "mcp-nixos==3.1.0";
@@ -61,7 +64,7 @@
           package = "@kaneo/mcp@0.1.14";
           command = "kaneo-mcp";
           base = "docker.io/library/node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32";
-          install = "npm install --prefix /app --no-audit --no-fund @kaneo/mcp@0.1.14";
+          install = "npm install --prefix /app --no-audit --no-fund --before=${depsBefore} @kaneo/mcp@0.1.14";
           user = "node";
           entrypoint = [
             "node"
@@ -86,7 +89,7 @@
         n: s:
         "fleet-mcp-${n}:${
           builtins.substring 0 12 (
-            builtins.hashString "sha256" "${cfg.baseImage}|${s.package}|${s.command}${
+            builtins.hashString "sha256" "${cfg.baseImage}|${depsBefore}|${s.package}|${s.command}${
               lib.optionalString (s ? base) "|${s.base}|${s.install}"
             }"
           )
@@ -104,7 +107,7 @@
         else
           ''
             FROM ${cfg.baseImage}
-            RUN pip install --no-cache-dir ${lib.escapeShellArg s.package} \
+            RUN pip install --no-cache-dir --uploaded-prior-to ${depsBefore} ${lib.escapeShellArg s.package} \
              && useradd --system --uid 10001 --no-create-home mcp
             USER mcp
             ENTRYPOINT ["${s.command}"]
@@ -168,7 +171,7 @@
         };
         baseImage = lib.mkOption {
           type = lib.types.str;
-          default = "docker.io/library/python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f";
+          default = "docker.io/library/python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a";
           description = "Base image for every pip server image (3.13: unifi-*-mcp need >=3.13). Pinned by digest: these containers hold the Proxmox and UniFi credentials.";
         };
       };
