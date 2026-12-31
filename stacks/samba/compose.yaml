@@ -1,0 +1,20 @@
+# Samba: the single `data` share (/data, user iso). The docker and projects shares of asgard are not carried over.
+# Used by the owner's Mac and a Windows PC (and possibly Home Assistant's backup writes). 445 is published to the LAN on purpose
+# (Docker publishes bypass the NixOS firewall; access is limited by `hosts allow` in smb.conf).
+# Secrets (secrets/wizardtower/samba.yaml): SMB_PASSWORD (same as on asgard, so saved client credentials keep working).
+# The share path is $SMB_DATA (default /data).
+services:
+  samba:
+    image: dockurr/samba:4.23.10@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae
+    restart: unless-stopped
+    environment:
+      USER: iso
+      PASS: ${SMB_PASSWORD:?missing in the stack's sops file}
+      UID: "1000"
+      GID: "1000"
+    ports:
+      - "0.0.0.0:445:445"
+    volumes:
+      - ${SMB_DATA:-/data}:/data
+      - ./smb.conf:/etc/samba/smb.conf:ro
+    mem_limit: 512m

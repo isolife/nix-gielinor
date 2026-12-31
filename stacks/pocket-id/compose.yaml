@@ -1,0 +1,58 @@
+# Pocket ID: OIDC provider with passkey-only login (D21, homelab/fleet/pocket-id.md). Replaces stack sso (Authelia + LLDAP).
+# Name: id.isocloud.xyz. NEVER rename it: passkeys are bound to this exact host name.
+#   LAN: AdGuard rewrite + UniFi record -> 192.168.68.13 (this Traefik). Public: Pangolin resource (phase 2b, only after the
+#   admin account exists: until then whoever opens /signup/setup first becomes admin).
+# Secrets (secrets/wizardtower/pocket-id.yaml, stacks.pocket-id.env): ENCRYPTION_KEY (protects signing keys and stored
+#   secrets; also in the owner's 1Password: without it a restored DB is useless).
+# Data: $STACK_DATA/data (SQLite + uploads; restic offsite covers /var/lib/stacks). Cache is disposable.
+# Clients and users live in Pocket ID's database (web UI). Keep this list current:
+#   family: AirTrail, Audiobookshelf, Dawarich, Home Assistant, Kaneo, Mealie, Paperless
+#   admins: Bazarr, Gotify, Login proxy (stack login), Proxmox, Qui, Radarr
+#   Groups: admins = iso; family = iso + family member. Every client needs exactly one group ticked, or nobody gets in.
+# Lockout recovery: sudo docker exec pocket-id-pocket-id-1 /app/pocket-id one-time-access-token iso   (link valid 1 h)
+services:
+  pocket-id:
+    image: ghcr.io/pocket-id/pocket-id:v3.5.0@sha256:020da8d8b8c851c068fde0aa57940dd4cf85570d0970288fe6b838870b54b72b
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Oslo
+      APP_URL: https://id.isocloud.xyz
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?missing in the stack's sops file}
+      # Traefik reaches the container over the traefik network (172.16.1.0/24; newt's hairpin arrives from 172.16.1.1).
+      # Traefik itself already trusts X-Forwarded-For from 172.16.1.1, so the real visitor IP reaches the audit log.
+      TRUST_PROXY: 172.16.0.0/13
+      ANALYTICS_DISABLED: "true"
+      # Settings pinned here win over the UI (shown locked there):
+      ALLOW_USER_SIGNUPS: disabled
+      EMAIL_LOGIN_CODES: disabled
+      # No SMTP here: treat addresses the admin enters as verified (Kaneo links accounts only by a verified email)
+      EMAILS_VERIFIED: "true"
+    volumes:
+      - ${STACK_DATA:?}/data:/app/data
+      - ${STACK_DATA:?}/cache:/app/cache
+    healthcheck:
+      test: ["CMD", "/app/pocket-id", "healthcheck"]
+      interval: 1m30s
+      timeout: 5s
+      retries: 2
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.pocket-id.loadbalancer.server.port=1411
+      - traefik.http.routers.pocket-id.rule=Host(`id.isocloud.xyz`)
+      - traefik.http.routers.pocket-id.entrypoints=websecure
+      - traefik.http.routers.pocket-id.tls=true
+
+networks:
+  traefik:
+    external: true

@@ -1,0 +1,124 @@
+# Dawarich (location history; Rails + PostGIS + Redis, background jobs run inside the web process since 1.17). Ported from asgard.
+# Secrets (secrets/wizardtower/dawarich.yaml): DAWARICH_DB_PASSWORD (new random value), SECRET_KEY_BASE, OIDC_CLIENT_SECRET (Authelia).
+# Image tags are pinned by digest to what asgard ran (dawarich 1.24.0). The app service is in profile `app`: it stays off until the
+# database has been restored (the app would otherwise migrate an empty DB, and postgis would then collide with the dump), and off on
+# a rehearsal copy that should not run background jobs. The host file sets COMPOSE_PROFILES=app.
+# Service names dawarich_db / dawarich_redis stay as on asgard because the app config refers to them.
+services:
+  dawarich_redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    command: redis-server
+    volumes:
+      - ${STACK_DATA:?}/shared:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+
+  dawarich_db:
+    image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+    restart: unless-stopped
+    shm_size: 256m
+    volumes:
+      - ${STACK_DATA:?}/pgdata:/var/lib/postgresql/data
+      - ${STACK_DATA:?}/shared:/var/shared
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DAWARICH_DB_PASSWORD:?missing in the stack's sops file}
+      POSTGRES_DB: dawarich_development
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dawarich_development"]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+    mem_limit: 1g
+
+  dawarich_app:
+    profiles: [app]
+    image: freikin/dawarich:1.26.5@sha256:6432398a52e483930f6bdde02875ca8742e9be6973f9b65365f376fa2395c635
+    restart: unless-stopped
+    stop_grace_period: 60s
+    stdin_open: true
+    tty: true
+    entrypoint: web-entrypoint.sh
+    command: ["bin/rails", "server", "-p", "3000", "-b", "::"]
+    volumes:
+      - ${STACK_DATA:?}/public:/var/app/public
+      - ${STACK_DATA:?}/watched:/var/app/tmp/imports/watched
+      - ${STACK_DATA:?}/storage:/var/app/storage
+      - ${STACK_DATA:?}/pgdata:/dawarich_db_data:ro
+    environment:
+      RAILS_ENV: development
+      REDIS_URL: redis://dawarich_redis:6379
+      DATABASE_HOST: dawarich_db
+      DATABASE_PORT: "5432"
+      DATABASE_USERNAME: postgres
+      DATABASE_PASSWORD: ${DAWARICH_DB_PASSWORD:?missing in the stack's sops file}
+      DATABASE_NAME: dawarich_development
+      MIN_MINUTES_SPENT_IN_CITY: "60"
+      APPLICATION_HOSTS: localhost,dawarich.isocloud.xyz,dawarich.${DOMAIN:?set via fleet.stacks.dawarich.environment},::1,127.0.0.1
+      TIME_ZONE: Europe/Oslo
+      APPLICATION_PROTOCOL: http
+      PROMETHEUS_EXPORTER_ENABLED: "false"
+      PROMETHEUS_EXPORTER_HOST: 0.0.0.0
+      PROMETHEUS_EXPORTER_PORT: "9394"
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?missing in the stack's sops file}
+      RAILS_LOG_TO_STDOUT: "true"
+      SELF_HOSTED: "true"
+      STORE_GEODATA: "true"
+      PHOTON_API_HOST: photon.komoot.io
+      PHOTON_API_USE_HTTPS: "true"
+      # Jobs run inside the web process since 1.17.0 (no separate sidekiq container)
+      SIDEKIQ_EMBEDDED: "true"
+      WEB_CONCURRENCY: "0"
+      BACKGROUND_PROCESSING_CONCURRENCY: "2"
+      # OIDC sign-in through Pocket ID (D21, client Dawarich, group family); the redirect only works for the name registered there
+      # (dawarich.local.isocloud.xyz). Users are matched by users.uid = IdP sub (an email match with another uid is refused): iso was
+      # re-pointed to the Pocket ID user id on 2026-12-23 (old Authelia value: /root/dawarich-iso-uid-authelia.bak on wizardtower).
+      OIDC_CLIENT_ID: a4af64a2-581d-4f08-8d72-d261b91f31e7
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?missing in the stack's sops file}
+      OIDC_ISSUER: https://id.isocloud.xyz
+      OIDC_REDIRECT_URI: https://dawarich.${DOMAIN}/users/auth/openid_connect/callback
+      OIDC_PROVIDER_NAME: Pocket ID
+      OIDC_AUTO_REGISTER: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO - http://127.0.0.1:3000/api/v1/health | grep -q '\"status\"\\s*:\\s*\"ok\"'"]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+      timeout: 10s
+    depends_on:
+      dawarich_db:
+        condition: service_healthy
+        restart: true
+      dawarich_redis:
+        condition: service_healthy
+        restart: true
+    cpus: 1.0
+    mem_limit: 2g
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.dawarich.loadbalancer.server.port=3000
+      - traefik.http.routers.dawarich.rule=Host(`dawarich.${DOMAIN}`) || Host(`dawarich.isocloud.xyz`)
+      - traefik.http.routers.dawarich.entrypoints=websecure
+      - traefik.http.routers.dawarich.tls=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "5"
+
+networks:
+  traefik:
+    external: true

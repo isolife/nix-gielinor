@@ -1,0 +1,22 @@
+---
+# For configuration options and examples, please see:
+# https://gethomepage.dev/configs/bookmarks
+# Rendered at the bottom as panels with letter-chip avatars (styled in custom.css).
+
+- Developer:
+    - Github:
+        - abbr: GH
+          href: https://github.com/
+          description: github.com
+
+- Social:
+    - Reddit:
+        - abbr: RE
+          href: https://reddit.com/
+          description: reddit.com
+
+- Entertainment:
+    - YouTube:
+        - abbr: YT
+          href: https://youtube.com/
+          description: youtube.com

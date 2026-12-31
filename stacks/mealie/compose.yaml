@@ -1,0 +1,37 @@
+# Mealie (recipes), SQLite in the data dir. Ported from asgard (v3.31.0). LAN only: no public name.
+# Login: password + Pocket ID (D21 card 8). Secret OIDC_CLIENT_SECRET in secrets/wizardtower/mealie.yaml. Users are matched by email
+# (OIDC_USER_CLAIM default); Pocket ID only lets group family into the client, and OIDC signup creates accounts for them.
+# No OIDC_ADMIN_GROUP: admin rights stay as set in Mealie. Callback: https://mealie.local.isocloud.xyz/login
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:v3.33.0@sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
+    restart: unless-stopped
+    environment:
+      ALLOW_SIGNUP: "false"
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Oslo
+      BASE_URL: https://mealie.${DOMAIN:?set via fleet.stacks.<name>.environment}
+      OIDC_AUTH_ENABLED: "true"
+      OIDC_SIGNUP_ENABLED: "true"
+      OIDC_CONFIGURATION_URL: https://id.isocloud.xyz/.well-known/openid-configuration
+      OIDC_CLIENT_ID: e7c47847-0702-43e8-9d3c-b9ca9c8b43cf
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?missing in the stack's sops file}
+      OIDC_PROVIDER_NAME: Pocket ID
+    volumes:
+      - ${STACK_DATA:?}/data:/app/data
+    mem_limit: 1000m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.mealie.loadbalancer.server.port=9000
+      - traefik.http.routers.mealie.rule=Host(`mealie.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.mealie.service=mealie
+      - traefik.http.routers.mealie.entrypoints=websecure
+      - traefik.http.routers.mealie.tls=true
+
+networks:
+  traefik:
+    external: true

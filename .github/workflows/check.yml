@@ -1,0 +1,42 @@
+# Checks every pull request (mostly Renovate's) before it is merged. It never merges or deploys: a new flake.lock can mean
+# a new kernel, so that stays a decision (README, Updates). It has no secrets: the sops files stay encrypted here.
+name: check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run of the old one
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR's merge commit and its parent (main), to see what changed
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      # Evaluates all four hosts (the Mac too) and runs the compose checks
+      - run: nix flake check --no-update-lock-file --print-build-logs
+
+      # Same packages as wizardtower's base, without its size. Skipped for image bumps, which don't touch Nix packages.
+      - name: Build ops and fairyring if flake.lock changed
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- flake.lock; then
+            echo "flake.lock unchanged: nothing to build"
+            exit 0
+          fi
+          for host in ops fairyring; do
+            nix build --no-link --no-update-lock-file --print-build-logs \
+              ".#nixosConfigurations.$host.config.system.build.toplevel"
+          done

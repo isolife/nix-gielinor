@@ -1,0 +1,57 @@
+# Kaneo (task board) + Postgres 16. Ported from asgard (kaneo 2.50.0).
+# Secrets (secrets/wizardtower/kaneo.yaml): asgard's whole dotenv with a NEW POSTGRES_PASSWORD; it is both the --env-file for ${VAR} interpolation and
+# the app's env_file (AUTH_SECRET, the Pocket ID OIDC client, KANEO_CLIENT_URL=https://kaneo.isocloud.xyz, CORS_ORIGINS, ...).
+# Login is OIDC through Pocket ID (D21, client Kaneo, group family; settings CUSTOM_OAUTH_* in the sops dotenv). Callback:
+# https://kaneo.isocloud.xyz/api/auth/oauth2/callback/custom. Better Auth trusts only KANEO_CLIENT_URL as origin, so login works on
+# kaneo.isocloud.xyz only (at home too: AdGuard sends it straight to .13); kaneo.local.isocloud.xyz gives "Invalid origin". Better Auth links by account.account_id = IdP sub
+# (provider custom): re-pointed to the Pocket ID user id on 2026-12-23 (old value /root/kaneo-iso-accountid-authelia.bak). Password login stays.
+# Public name kaneo.isocloud.xyz comes through Pangolin -> newt -> Traefik; the LAN name is kaneo.${DOMAIN}.
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?missing in the stack's sops file}
+      POSTGRES_DB: ${POSTGRES_DB:?missing in the stack's sops file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in the stack's sops file}
+    volumes:
+      - ${STACK_DATA:?}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+
+  kaneo:
+    image: ghcr.io/usekaneo/kaneo:2.53.0@sha256:eb007eff4e3f699556adf9763782bda876f912844e3defa8e65a1dda1ce5622e
+    restart: unless-stopped
+    env_file:
+      - /run/secrets/stacks/kaneo/env
+    environment:
+      TZ: Europe/Oslo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "--quiet", "--spider", "http://127.0.0.1:5173/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    mem_limit: 768m
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.kaneo.loadbalancer.server.port=5173
+      - traefik.http.routers.kaneo.rule=Host(`kaneo.${DOMAIN:?set via fleet.stacks.<name>.environment}`) || Host(`kaneo.isocloud.xyz`)
+      - traefik.http.routers.kaneo.service=kaneo
+      - traefik.http.routers.kaneo.entrypoints=websecure
+      - traefik.http.routers.kaneo.tls=true
+
+networks:
+  traefik:
+    external: true

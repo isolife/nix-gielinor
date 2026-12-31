@@ -1,0 +1,105 @@
+# Edge reverse proxy for this host. Needs, from the host file:
+#   environment: DOMAIN (e.g. tower.local.isocloud.xyz), LEGACY_DOMAIN (local.isocloud.xyz), ACME_EMAIL
+#   envFile = true:  CF_DNS_API_TOKEN=... (Cloudflare token, DNS edit on the zone) in the sops file
+# One wildcard certificate (*.${DOMAIN}) is issued by DNS-01, so stacks only need a Host() rule.
+# Other stacks join the shared "traefik" network (created by the host, fleet.docker.networks) and
+# set: traefik.enable=true, traefik.docker.network=traefik, a Host() rule, entrypoints=websecure, tls=true.
+services:
+  socket-proxy:
+    # The only container that may touch the Docker socket (checked by `nix flake check`).
+    # Read-only API: containers, networks, events. POST (create/start/exec) stays off.
+    image: docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459 # digest = what ran on 2026-12-20 (audit #8)
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      EVENTS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket
+    security_opt:
+      - no-new-privileges:true
+
+  traefik:
+    image: docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09 # digest = what ran on 2026-12-20 (audit #8)
+    restart: unless-stopped
+    depends_on:
+      - socket-proxy
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --log.level=INFO
+      - --accesslog=true
+      - --ping=true
+      - --ping.entryPoint=ping
+      - --api.dashboard=true
+      - --entrypoints.ping.address=:8082
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entryPoint.to=websecure
+      - --entrypoints.web.http.redirections.entryPoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      # Public names arrive through newt, which reaches this Traefik via the docker gateway 172.16.1.1 (hairpin). Trust the
+      # X-Forwarded-For that Pangolin's Traefik set there, so apps (HA's ip_ban) see the real visitor, not one shared IP.
+      - --entrypoints.websecure.forwardedHeaders.trustedIPs=172.16.1.1/32
+      - --certificatesresolvers.cloudflare.acme.email=${ACME_EMAIL:?missing in the host's sops file (stacks.traefik.env)}
+      - --certificatesresolvers.cloudflare.acme.dnsChallenge.provider=cloudflare
+      - --certificatesresolvers.cloudflare.acme.dnsChallenge.resolvers=1.1.1.1:53,8.8.8.8:53
+      - --certificatesresolvers.cloudflare.acme.storage=/certs/acme.json
+      - --providers.docker=true
+      - --providers.docker.endpoint=tcp://socket-proxy:2375
+      - --providers.docker.exposedByDefault=false
+      - --providers.docker.network=traefik
+      - --providers.file.filename=/dynamic.yml
+      # as on asgard: apps that put an encoded slash in a path (Obsidian, Paperless, Jellyfin plugins)
+      - --entrypoints.web.http.encodedCharacters.allowEncodedSlash=true
+      - --entrypoints.websecure.http.encodedCharacters.allowEncodedSlash=true
+    ports:
+      # Explicit on purpose: these two are meant to be reachable from the LAN
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    environment:
+      TZ: Europe/Oslo
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?missing in the host's sops file (stacks.traefik.env)}
+    volumes:
+      - ${STACK_DATA:?}/certs:/certs
+      - ./dynamic.yml:/dynamic.yml:ro
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN}`) || Host(`traefik.${LEGACY_DOMAIN}`)
+      - traefik.http.routers.dashboard.entrypoints=websecure
+      - traefik.http.routers.dashboard.tls=true
+      # One router asks for the wildcard certificates (DNS-01); every other router just sets tls=true and is
+      # served from the shared certificate store by SNI. The *.local name set is also covered so a stack can
+      # move over from asgard by name (switch its DOMAIN + an AdGuard rewrite).
+      - traefik.http.routers.dashboard.tls.certresolver=cloudflare
+      - traefik.http.routers.dashboard.tls.domains[0].main=${DOMAIN}
+      - traefik.http.routers.dashboard.tls.domains[0].sans=*.${DOMAIN}
+      - traefik.http.routers.dashboard.tls.domains[1].main=${LEGACY_DOMAIN:?set via fleet.stacks.traefik.environment}
+      - traefik.http.routers.dashboard.tls.domains[1].sans=*.${LEGACY_DOMAIN}
+      - traefik.http.routers.dashboard.tls.domains[2].main=isocloud.xyz
+      - traefik.http.routers.dashboard.tls.domains[2].sans=*.isocloud.xyz
+      - traefik.http.routers.dashboard.service=api@internal
+      - traefik.http.routers.dashboard.middlewares=dashboard-allow,dashboard-redirect
+      - traefik.http.middlewares.dashboard-allow.ipallowlist.sourcerange=192.168.68.0/24
+      - traefik.http.middlewares.dashboard-redirect.redirectregex.regex=^https://(traefik\..+)/$$
+      - traefik.http.middlewares.dashboard-redirect.redirectregex.replacement=https://$${1}/dashboard/
+    healthcheck:
+      test: [CMD, wget, --spider, -q, "http://127.0.0.1:8082/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - traefik
+      - socket
+
+networks:
+  traefik:
+    external: true
+  socket:
+    internal: true

@@ -1,0 +1,34 @@
+# Seerr (media requests). Ported from asgard. Talks to jellyfin, sonarr and radarr by their service names on the shared traefik
+# network (asgard's settings.json used 192.168.68.13 with the published ports; the copy on wizardtower is edited at cutover).
+services:
+  seerr:
+    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+    init: true
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: debug
+      TZ: Europe/Oslo
+      PORT: "5055"
+    volumes:
+      - ${STACK_DATA:?}/config:/app/config
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/status || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
+    mem_limit: 768m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.seerr.loadbalancer.server.port=5055
+      - traefik.http.routers.seerr.rule=Host(`seerr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.seerr.service=seerr
+      - traefik.http.routers.seerr.entrypoints=websecure
+      - traefik.http.routers.seerr.tls=true
+
+networks:
+  traefik:
+    external: true

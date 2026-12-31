@@ -1,0 +1,30 @@
+# BentoPDF (client-side PDF tools, static nginx). Ported from asgard. Stateless, no secrets.
+# Pinned to the digest that ran on asgard (image built 2026-11-19, floated on `latest` there).
+# Public name bentopdf.isocloud.xyz reaches this stack through Pangolin; see homelab repo, fleet/archive/wave-2.md (public bridge).
+services:
+  bentopdf:
+    image: ghcr.io/alam00000/bentopdf-simple:2.8.12@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:uid=101,gid=101
+      - /var/cache/nginx:uid=101,gid=101
+      - /var/run:uid=101,gid=101
+      - /etc/nginx/tmp:uid=101,gid=101
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.bentopdf.loadbalancer.server.port=8080
+      - traefik.http.routers.bentopdf.rule=Host(`bentopdf.${DOMAIN:?set via fleet.stacks.bentopdf.environment}`) || Host(`bentopdf.isocloud.xyz`)
+      - traefik.http.routers.bentopdf.entrypoints=websecure
+      - traefik.http.routers.bentopdf.tls=true
+
+networks:
+  traefik:
+    external: true

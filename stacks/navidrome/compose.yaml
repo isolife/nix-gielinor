@@ -1,0 +1,40 @@
+# Navidrome music server. Ported from asgard (:latest on asgard = this digest).
+# Secrets (secrets/wizardtower/navidrome.yaml): LASTFM_APIKEY, LASTFM_SECRET.
+# Scanning is manual plus one pass at 04:00 local (ND_SCANNER_*; the old top-level ND_SCANSCHEDULE keys are dead in this version).
+# The image has no tzdata, so the host's zoneinfo is mounted for the cron to run in Europe/Oslo instead of UTC.
+# Header login (ND_EXTAUTH_*) stays off on purpose: Traefik forwards a client-sent Remote-User.
+services:
+  navidrome:
+    image: deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      TZ: Europe/Oslo
+      ND_SCANNER_SCHEDULE: "0 4 * * *"
+      ND_SCANNER_WATCHERWAIT: "0"
+      ND_DEEZER_ENABLED: "true"
+      ND_AGENTS: deezer
+      ND_ARTISTARTPRIORITY: external
+      ND_ENABLESTARRATING: "false"
+      ND_LASTFM_ENABLED: "true"
+      ND_LASTFM_APIKEY: ${LASTFM_APIKEY:?missing in the stack's sops file}
+      ND_LASTFM_SECRET: ${LASTFM_SECRET:?missing in the stack's sops file}
+    volumes:
+      - ${STACK_DATA:?}/data:/data
+      - /data/media/music/Sorted:/music:ro
+      - /etc/zoneinfo:/usr/share/zoneinfo:ro
+    mem_limit: 512m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.navidrome.loadbalancer.server.port=4533
+      - traefik.http.routers.navidrome.rule=Host(`navidrome.${DOMAIN:?set via fleet.stacks.<name>.environment}`) || Host(`navidrome.isocloud.xyz`)
+      - traefik.http.routers.navidrome.service=navidrome
+      - traefik.http.routers.navidrome.entrypoints=websecure
+      - traefik.http.routers.navidrome.tls=true
+
+networks:
+  traefik:
+    external: true

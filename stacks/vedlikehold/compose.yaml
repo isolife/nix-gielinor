@@ -1,0 +1,37 @@
+# Vedlikehold (isolife/vedlikehold, SvelteKit + SQLite). Ported from asgard. No secrets, so no sops file.
+# The image `vedlikehold:local` is NOT pulled or built by `compose up`: it was copied from asgard (docker save | docker load; the image
+# that was running there, built from the clean master of github.com/isolife/vedlikehold). To rebuild: clone that repo on the host and
+# `sudo docker build -t vedlikehold:local .`. Task sets load into the running container:
+#   sudo docker exec vedlikehold-vedlikehold-1 node scripts/importer-seed.mjs seed/<file>.json
+services:
+  vedlikehold:
+    image: vedlikehold:local
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Oslo
+      DATABASE_PATH: /data/app.db
+      MIGRATIONS_PATH: /app/drizzle
+      # SvelteKit rejects form posts whose Origin differs, so this follows the stack's DOMAIN
+      ORIGIN: https://vedlikehold.${DOMAIN:?set via fleet.stacks.vedlikehold.environment}
+    volumes:
+      - ${STACK_DATA:?}/data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.vedlikehold.loadbalancer.server.port=3000
+      - traefik.http.routers.vedlikehold.rule=Host(`vedlikehold.${DOMAIN}`)
+      - traefik.http.routers.vedlikehold.entrypoints=websecure
+      - traefik.http.routers.vedlikehold.tls=true
+
+networks:
+  traefik:
+    external: true

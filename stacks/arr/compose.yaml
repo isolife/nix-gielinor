@@ -1,0 +1,378 @@
+# The *arr stack behind gluetun (AirVPN, WireGuard). Ported from asgard.
+# Secrets (secrets/wizardtower/arr.yaml): the stack's whole dotenv (WireGuard keys, forwarded port, MOUSEHOLE_AUTH_PASSWORD, PUID, PGID, ...).
+# It is both the --env-file for ${VAR} interpolation and gluetun's env_file.
+#
+# NEVER run this stack on two hosts at once: one WireGuard key, one forwarded port, and the torrent client would fight over the seeds.
+# Needs the /data disk (downloads and library are hard-linked on that one filesystem); the host file ties the unit to the /data mount.
+#
+# Kept on purpose: the network `servarrnetwork` (172.39.0.0/24) with its fixed addresses. The apps' databases store them
+# (sonarr/radarr/lidarr -> qBittorrent 172.39.0.2:8080, prowlarr -> 172.39.0.3/.4/.5, bazarr -> .3/.4).
+# Dropped: every published port (Traefik is the way in) and container_name.
+# deunhealth restarts containers that become unhealthy. It talks to its own socket-proxy (restart allowed, nothing else) instead of
+# mounting the Docker socket.
+networks:
+  servarrnetwork:
+    name: servarrnetwork
+    ipam:
+      config:
+        - subnet: 172.39.0.0/24
+  traefik:
+    external: true
+  dockersock:
+    internal: true
+
+services:
+  gluetun:
+    image: qmcgaw/gluetun@sha256:7dd4fecca80b6ca65b31503e1292126be23511a3044f3e712c1c007d58e891d9
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.2
+      traefik:
+    volumes:
+      - ${STACK_DATA:?}/gluetun:/gluetun
+    env_file:
+      - /run/secrets/stacks/arr/env
+    # Traefik labels for every service that runs with network_mode: service:gluetun live here: they share gluetun's network
+    # namespace, so Traefik can only discover an address for the namespace owner on the traefik network.
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      # --- qbittorrent ---
+      - traefik.http.services.qbittorrent.loadbalancer.server.port=8080
+      - traefik.http.routers.qbittorrent.rule=Host(`qbittorrent.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.qbittorrent.service=qbittorrent
+      - traefik.http.routers.qbittorrent.entrypoints=websecure
+      - traefik.http.routers.qbittorrent.tls=true
+      # --- prowlarr ---
+      - traefik.http.services.prowlarr.loadbalancer.server.port=9696
+      - traefik.http.routers.prowlarr.rule=Host(`prowlarr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.prowlarr.service=prowlarr
+      - traefik.http.routers.prowlarr.entrypoints=websecure
+      - traefik.http.routers.prowlarr.tls=true
+      # --- autobrr ---
+      - traefik.http.services.autobrr.loadbalancer.server.port=7474
+      - traefik.http.routers.autobrr.rule=Host(`autobrr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.autobrr.service=autobrr
+      - traefik.http.routers.autobrr.entrypoints=websecure
+      - traefik.http.routers.autobrr.tls=true
+      # --- nzbget ---
+      - traefik.http.services.nzbget.loadbalancer.server.port=6789
+      - traefik.http.routers.nzbget.rule=Host(`nzbget.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.nzbget.service=nzbget
+      - traefik.http.routers.nzbget.entrypoints=websecure
+      - traefik.http.routers.nzbget.tls=true
+      # --- mousehole ---
+      - traefik.http.services.mousehole.loadbalancer.server.port=5010
+      - traefik.http.routers.mousehole.rule=Host(`mousehole.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.mousehole.service=mousehole
+      - traefik.http.routers.mousehole.entrypoints=websecure
+      - traefik.http.routers.mousehole.tls=true
+      # --- openspeedtest ---
+      - traefik.http.services.openspeedtest.loadbalancer.server.port=3000
+      - traefik.http.routers.openspeedtest.rule=Host(`openspeedtest.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.openspeedtest.service=openspeedtest
+      - traefik.http.routers.openspeedtest.entrypoints=websecure
+      - traefik.http.routers.openspeedtest.tls=true
+    healthcheck:
+      test: ping -c 1 www.google.com || exit 1
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    mem_limit: 256m
+    restart: unless-stopped
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:5.3.2_v2.1.3-ls497@sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7
+    restart: unless-stopped
+    labels:
+      - deunhealth.restart.on.unhealthy=true
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+      WEBUI_PORT: "8080" # must match the qbittorrent port in gluetun's labels
+      TORRENTING_PORT: ${FIREWALL_VPN_INPUT_PORTS:?} # AirVPN forwarded port
+    volumes:
+      - ${STACK_DATA:?}/qbittorrent:/config
+      - /data:/data
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    network_mode: service:gluetun
+    healthcheck:
+      test: ping -c 1 www.google.com || exit 1
+      interval: 60s
+      retries: 3
+      start_period: 20s
+      timeout: 10s
+    mem_limit: 2g
+
+  qui:
+    environment:
+      TZ: Europe/Oslo
+      # OIDC login via Pocket ID (D21 card 7; client Qui, group family, PKCE). Built-in password login stays as fallback.
+      QUI__OIDC_ENABLED: "true"
+      QUI__OIDC_ISSUER: https://id.isocloud.xyz
+      QUI__OIDC_CLIENT_ID: 36a69fff-b5f4-4fd4-afa3-1412f2b8b793
+      QUI__OIDC_CLIENT_SECRET: ${QUI__OIDC_CLIENT_SECRET:?missing in the stack's sops file}
+      QUI__OIDC_REDIRECT_URL: https://qui.${DOMAIN}/api/auth/oidc/callback
+    image: ghcr.io/autobrr/qui:v1.40.0@sha256:5f84882afaa8ae814b9284355a9dc9858c56b10b5eed0bf174ac8d9143a673d8
+    user: "1000:1000"
+    restart: unless-stopped
+    labels:
+      - deunhealth.restart.on.unhealthy=true
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.qui.loadbalancer.server.port=7476
+      - traefik.http.routers.qui.rule=Host(`qui.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.qui.service=qui
+      - traefik.http.routers.qui.entrypoints=websecure
+      - traefik.http.routers.qui.tls=true
+    volumes:
+      - ${STACK_DATA:?}/qui:/config
+      - /data:/data
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.8
+      traefik:
+    mem_limit: 512m
+
+  speedtest:
+    restart: unless-stopped
+    image: openspeedtest/latest:v2.0.9@sha256:ba63bc8396e5ea334b58b96d925cd173957649935abb88efc9d8ada112cc45f8
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    network_mode: service:gluetun
+    mem_limit: 128m
+
+  profilarr:
+    image: santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f
+    volumes:
+      - ${STACK_DATA:?}/profilarr/config:/config
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.profilarr.loadbalancer.server.port=6868
+      - traefik.http.routers.profilarr.rule=Host(`profilarr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.profilarr.service=profilarr
+      - traefik.http.routers.profilarr.entrypoints=websecure
+      - traefik.http.routers.profilarr.tls=true
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.7
+      traefik:
+    mem_limit: 768m
+
+  autobrr:
+    image: ghcr.io/autobrr/autobrr:v1.94.0@sha256:f2349a4f6065a77123495195e1b6f4055817488f846b0515a749c5d2d5ead0a4
+    restart: unless-stopped
+    labels:
+      - deunhealth.restart.on.unhealthy=true
+    user: "1000:1000"
+    environment:
+      TZ: Europe/Oslo
+    volumes:
+      - ${STACK_DATA:?}/autobrr/config:/config
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    network_mode: service:gluetun
+    mem_limit: 512m
+
+  socket-proxy:
+    # The only service in this stack that mounts the Docker socket (checked by `nix flake check`). Containers: list, inspect, restart.
+    image: docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459 # digest = what ran on 2026-12-20 (audit #8)
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      POST: 1
+      ALLOW_RESTARTS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - dockersock
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+
+  deunhealth:
+    image: qmcgaw/deunhealth@sha256:db1e4fcd3aceeb0da34a83f7a8a5432df586e6d0388ddb6ad8dd7b479e4aa25d
+    environment:
+      LOG_LEVEL: info
+      HEALTH_SERVER_ADDRESS: 127.0.0.1:9999
+      TZ: Europe/Oslo
+      DOCKER_HOST: tcp://socket-proxy:2375
+    networks:
+      - dockersock
+    depends_on:
+      - socket-proxy
+    restart: always
+    mem_limit: 64m
+
+  nzbget:
+    image: lscr.io/linuxserver/nzbget:v26.3-ls277@sha256:e9e77ee1f651ed67d1b05dac6dbbac0e07ef59d0fde0a18b82f11ca5475bcd47
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${STACK_DATA:?}/nzbget:/config
+      - /data:/data
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    restart: unless-stopped
+    network_mode: service:gluetun
+    mem_limit: 512m
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f # version pin (tag@digest); moved 2.7.0 -> 3.x on 2026-12-21. Majors need a plan: see renovate.json
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${STACK_DATA:?}/prowlarr:/config
+    restart: unless-stopped
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    network_mode: service:gluetun
+    mem_limit: 768m
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls11@sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.sonarr.loadbalancer.server.port=8989
+      - traefik.http.routers.sonarr.rule=Host(`sonarr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.sonarr.service=sonarr
+      - traefik.http.routers.sonarr.entrypoints=websecure
+      - traefik.http.routers.sonarr.tls=true
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${STACK_DATA:?}/sonarr:/config
+      - /data:/data
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.3
+      traefik:
+    mem_limit: 1g
+
+  # Radarr and Bazarr log in via Pocket ID (OIDC set in their UIs, D21 card 7; password login is off there). Lockout: set
+  # AuthenticationMethod back to Forms (radarr config.xml) / auth.type form (bazarr config.yaml) and restart. Sonarr 4.0.20: no OIDC.
+  radarr:
+    image: lscr.io/linuxserver/radarr:7.1.2.11103-ls333@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a # version pin (tag@digest); moved 6.4.4 -> 7.x on 2026-12-21. Majors need a plan: see renovate.json
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.radarr.loadbalancer.server.port=7878
+      - traefik.http.routers.radarr.rule=Host(`radarr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.radarr.service=radarr
+      - traefik.http.routers.radarr.entrypoints=websecure
+      - traefik.http.routers.radarr.tls=true
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${STACK_DATA:?}/radarr:/config
+      - /data:/data
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.4
+      traefik:
+    mem_limit: 1g
+
+  lidarr:
+    image: lscr.io/linuxserver/lidarr:3.1.6.5079-ls55@sha256:bf97a09d257a9b6545ffd6dc1d14ac9c1d87ad8a59e7ff18cc008ef20de9038a
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.lidarr.loadbalancer.server.port=8686
+      - traefik.http.routers.lidarr.rule=Host(`lidarr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.lidarr.service=lidarr
+      - traefik.http.routers.lidarr.entrypoints=websecure
+      - traefik.http.routers.lidarr.tls=true
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${STACK_DATA:?}/lidarr:/config
+      - /data:/data
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.5
+      traefik:
+    mem_limit: 768m
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.bazarr.loadbalancer.server.port=6767
+      - traefik.http.routers.bazarr.rule=Host(`bazarr.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.bazarr.service=bazarr
+      - traefik.http.routers.bazarr.entrypoints=websecure
+      - traefik.http.routers.bazarr.tls=true
+    environment:
+      PUID: ${PUID:?}
+      PGID: ${PGID:?}
+      TZ: Europe/Oslo
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${STACK_DATA:?}/bazarr:/config
+      - /data:/data
+    networks:
+      servarrnetwork:
+        ipv4_address: 172.39.0.6
+      traefik:
+    mem_limit: 512m
+
+  mousehole:
+    image: tmmrtn/mousehole:0.6.0@sha256:d0f25e13d63b4fff3319c0ed53f9d5390b4f7d0a693356bee385dfb377b6709d
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      TZ: Europe/Oslo
+      MOUSEHOLE_AUTH_PASSWORD: ${MOUSEHOLE_AUTH_PASSWORD:?missing in the stack's sops file}
+      MOUSEHOLE_ALLOWED_HOSTS: mousehole.${DOMAIN:?}
+      MOUSEHOLE_ALLOWED_ORIGINS: https://mousehole.${DOMAIN:?}
+    volumes:
+      - ${STACK_DATA:?}/mousehole:/var/lib/mousehole
+    restart: unless-stopped
+    mem_limit: 128m

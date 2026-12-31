@@ -1,0 +1,255 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests"
+  ],
+  "timezone": "Europe/Oslo",
+  "labels": [
+    "renovate"
+  ],
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "dependencyDashboardApproval": true,
+  "prConcurrentLimit": 5,
+  "registryAliases": {
+    "lscr.io": "ghcr.io"
+  },
+  "hostRules": [
+    {
+      "description": "ghcr.io rate-limits (429) bursts of tag lookups, which aborted the run on 2026-12-24: one request at a time.",
+      "matchHost": "ghcr.io",
+      "concurrentRequestLimit": 1,
+      "maxRequestsPerSecond": 1
+    }
+  ],
+  "nix": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Base images of the MCP servers (they are built from modules/server/mcp.nix, not from a compose file).",
+      "managerFilePatterns": [
+        "/^modules/server/mcp\\.nix$/"
+      ],
+      "matchStrings": [
+        "\"(?<depName>docker\\.io/library/[a-z0-9-]+):(?<currentValue>[^@\"\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on saturday"
+    ]
+  },
+  "prBodyNotes": [
+    "**Deploy after merge (from ops):** `cd ~/nix-gielinor && git pull && ./scripts/deploy.sh wizardtower`. The deploy reloads each changed stack (`compose up -d`), which pulls the new image and recreates the container; no restart needed. Check the container is healthy and its `*.local.isocloud.xyz` name answers."
+  ],
+  "packageRules": [
+    {
+      "description": "Default: a PR waits for a tick on the Dependency Dashboard (majors, digests, lock file, nix). The next two rules decide which PRs open by themselves.",
+      "matchPackageNames": [
+        "*"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Image patch and minor updates open their PR without a tick (2026-12-27). Nothing merges or deploys by itself.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "dependencyDashboardApproval": false
+    },
+    {
+      "description": "Critical stacks (front door, tunnel, login, VPS) keep the tick for every update.",
+      "matchFileNames": [
+        "stacks/traefik/**",
+        "stacks/newt/**",
+        "stacks/pocket-id/**",
+        "stacks/pangolin/**"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Critical images that (also) live in other stacks: the arr VPN and the Docker socket proxy keep the tick.",
+      "matchPackageNames": [
+        "qmcgaw/gluetun",
+        "docker.io/tecnativa/docker-socket-proxy"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Same tag, new image build (digest/pin updates): one PR per week instead of one per image. Still needs a tick on the dashboard. Deploy restarts every stack in it; check newt (Pangolin tunnel) and gluetun (arr VPN) right after.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "image digests (weekly)",
+      "groupSlug": "image-digests-weekly",
+      "schedule": [
+        "before 6am on saturday"
+      ]
+    },
+    {
+      "description": "Locally built images (vedlikehold, dnavviknord, ifsmigrering): no registry to look up.",
+      "matchCurrentValue": "local",
+      "enabled": false
+    },
+    {
+      "description": "Homepage is pinned to v2.7.0: custom.css depends on its DOM class names (D17). Bump by hand and re-check the selectors.",
+      "matchPackageNames": [
+        "ghcr.io/gethomepage/homepage"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Database majors need a dump and restore, never a tag bump: digests and minors only.",
+      "matchPackageNames": [
+        "postgres",
+        "docker.io/library/postgres",
+        "postgis/postgis",
+        "redis",
+        "docker.io/library/redis"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Paperless needs Tika 3.x: Tika 4 removed /tika/text and failed mails get blacklisted.",
+      "matchPackageNames": [
+        "docker.io/apache/tika"
+      ],
+      "allowedVersions": "<4"
+    },
+    {
+      "description": "Paperless 3.6 ships gotenberg-client 1.0.0: it calls the Gotenberg 8 routes (/forms/pdfengines/merge, /convert) and fields, so Gotenberg 9 fails LibreOffice to PDF/A and mail merge (tested 2026-12-21). Lift when a Paperless release supports Gotenberg 9.",
+      "matchPackageNames": [
+        "docker.io/gotenberg/gotenberg"
+      ],
+      "allowedVersions": "<9"
+    },
+    {
+      "description": "linuxserver version pins (radarr, prowlarr): lscr.io has no tag list for Renovate, so it reads the same images from ghcr.io (registryAliases); the -lsNNN suffix needs regex versioning or Renovate sees no newer tag. Majors stay off in the rule below.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/prowlarr",
+        "ghcr.io/linuxserver/radarr",
+        "ghcr.io/linuxserver/prowlarr"
+      ],
+      "versioning": "regex:^(?<major>[0-9]+)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+)\\.(?<build>[0-9]+)-ls(?<revision>[0-9]+)$"
+    },
+    {
+      "description": "radarr and prowlarr majors need a plan (DB migration, API changes). Running radarr 7.0.3 and prowlarr 3.1 (both moved up from 6.x / 2.x). Majors stay visible on the dashboard as a reminder (they still need a tick); do not tick them without a plan.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/prowlarr",
+        "ghcr.io/linuxserver/radarr",
+        "ghcr.io/linuxserver/prowlarr"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "**MAJOR, pinned on purpose.** Back up the config dir first (the DB migrates, no way back except the backup), check every app that talks to the API (prowlarr app sync, seerr, profilarr, qui, autobrr, Homepage) and read the release notes. Radarr: if OIDC login (Pocket ID) is on, check it still works. Stop and ask the owner before merging."
+      ]
+    },
+    {
+      "description": "Traefik is the front door and re-pushes patch tags with new digests: read the release notes; after deploy check certs and every public name.",
+      "matchPackageNames": [
+        "docker.io/library/traefik"
+      ],
+      "prBodyNotes": [
+        "**Front door.** After the deploy: `curl -sI https://<several>.local.isocloud.xyz`, public names via Pangolin, and the Traefik dashboard for router errors."
+      ]
+    },
+    {
+      "description": "RuneLite base image (stack runelite): tags look like ubuntu-24.04-v4.12.5, which Renovate's default docker versioning cannot order, so it found nothing. Stay on the Ubuntu 24.04 line (same rule as nix-config for loki).",
+      "matchPackageNames": [
+        "docker.io/jlesage/baseimage-gui",
+        "jlesage/baseimage-gui"
+      ],
+      "versioning": "regex:^ubuntu-24\\.04-v(?<major>[0-9]+)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+)$",
+      "prBodyNotes": [
+        "**RuneLite base image.** After the deploy: check the `runelite-runelite-1` log for `runelite-tweaks` warnings, that runelite.isocloud.xyz answers and that the VNC port (.13:5900) still connects. Mem limit is 3g."
+      ]
+    },
+    {
+      "description": "linuxserver sonarr: version pin (tag + digest), tag format needs regex versioning. LinuxServer restarted the -lsNNN counter on 2026-10-20 (ls329 -> ls1), so only 1-2 digit revisions are accepted; widen when it reaches 100.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/sonarr",
+        "ghcr.io/linuxserver/sonarr"
+      ],
+      "versioning": "regex:^(?<major>[0-9]+)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+)\\.(?<build>[0-9]+)-ls(?<revision>[0-9]{1,2})$"
+    },
+    {
+      "description": "linuxserver lidarr: version pin (tag + digest), tag format needs regex versioning.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/lidarr",
+        "ghcr.io/linuxserver/lidarr"
+      ],
+      "versioning": "regex:^(?<major>[0-9]+)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+)\\.(?<build>[0-9]+)-ls(?<revision>[0-9]+)$"
+    },
+    {
+      "description": "linuxserver bazarr: version pin (tag + digest), tag format needs regex versioning.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/bazarr",
+        "ghcr.io/linuxserver/bazarr"
+      ],
+      "versioning": "regex:^v(?<major>[0-9]+)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+)-ls(?<revision>[0-9]+)$"
+    },
+    {
+      "description": "linuxserver nzbget: version pin (tag + digest), tag format needs regex versioning.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/nzbget",
+        "ghcr.io/linuxserver/nzbget"
+      ],
+      "versioning": "regex:^v(?<major>[0-9]+)\\.(?<minor>[0-9]+)-ls(?<revision>[0-9]+)$"
+    },
+    {
+      "description": "linuxserver qbittorrent: version pin (tag + digest), tag format needs regex versioning. build = libtorrent major; a libtorrent change shows as a normal update, read the notes.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/qbittorrent",
+        "ghcr.io/linuxserver/qbittorrent"
+      ],
+      "versioning": "regex:^(?<major>[0-9]+)\\.(?<minor>[0-9]+)\\.(?<patch>[0-9]+)_v(?<build>[0-9]+)\\.[0-9]+\\.[0-9]+-ls(?<revision>[0-9]+)$"
+    },
+    {
+      "description": "linuxserver jellyfin: version pin (tag + digest), tag format needs regex versioning. compatibility = Ubuntu base (ubu2604 = 26.04): stays on the same base.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/jellyfin",
+        "ghcr.io/linuxserver/jellyfin"
+      ],
+      "versioning": "regex:^(?<major>[0-9]+)\\.(?<minor>[0-9]+)ubu(?<compatibility>[0-9]+)-ls(?<revision>[0-9]+)$"
+    },
+    {
+      "description": "Show the update type in the PR title, so the Dependency Dashboard says major / minor / patch / digest.",
+      "matchUpdateTypes": ["major"],
+      "commitMessageSuffix": "(major)"
+    },
+    {
+      "matchUpdateTypes": ["minor"],
+      "commitMessageSuffix": "(minor)"
+    },
+    {
+      "matchUpdateTypes": ["patch"],
+      "commitMessageSuffix": "(patch)"
+    },
+    {
+      "matchUpdateTypes": ["digest"],
+      "commitMessageSuffix": "(digest)"
+    }
+  ]
+}

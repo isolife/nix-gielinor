@@ -1,0 +1,51 @@
+# RuneLite + Bolt (noVNC desktop), moved from loki (wave 6, 2026-12-20). Programs and scripts are Nix store paths
+# from modules/hosts/nixos/wizardtower/runelite.nix (RL_* variables); this file only wires them in.
+# Web: https://runelite.local.isocloud.xyz (LAN) and https://runelite.isocloud.xyz (Pangolin -> Traefik).
+# Native VNC (phone app): 192.168.68.13:5900, password VNC_PASSWORD (secrets/wizardtower/runelite.yaml; VNC uses 8 chars).
+# State: $STACK_DATA/config (Bolt login, RuneLite profile), copied from loki's /var/lib/runelite, owned 1000:100.
+# Upgrading the image: bump tag + digest, then check the log for "runelite-tweaks" warnings.
+
+services:
+  runelite:
+    image: docker.io/jlesage/baseimage-gui:ubuntu-24.04-v4.15.4@sha256:c20071b2ea635a80fbf0ceba3cfae40c1478a5426c8c6c329230dc7e3248847e
+    restart: unless-stopped
+    environment:
+      APP_NAME: Bolt Launcher
+      BROWSER: ${RL_FIREFOX:?}
+      TZ: Europe/Oslo
+      USER_ID: "1000"
+      GROUP_ID: "100"
+      KEEP_APP_RUNNING: "1"
+      WEB_AUDIO: "1"
+      # A fixed 16:9 desktop that the browser scales, rather than one that resizes the game with the window
+      DISPLAY_WIDTH: "1088"
+      DISPLAY_HEIGHT: "612"
+      XVNC_SERVER_CUSTOM_PARAMS: -AcceptSetDesktopSize=0
+      VNC_PASSWORD: ${VNC_PASSWORD:?missing in the stack's sops file}
+    ports:
+      - "192.168.68.13:5900:5900"
+    volumes:
+      - /nix/store:/nix/store:ro
+      - ${STACK_DATA:-/var/lib/stacks/runelite}/config:/config
+      - ${RL_STARTAPP:?}:/startapp.sh:ro
+      - ${RL_MENU:?}:/opt/base/etc/openbox/menu.xml:ro
+      - ${RL_TWEAKS:?}:/etc/cont-init.d/09-runelite-tweaks.sh:ro
+      - ${RL_ASOUND:?}:/etc/asound.conf:ro
+      # The image has no CA bundle, and Nix's NSS (Firefox) reads its trust from this path
+      - ${RL_CACERT:?}:/etc/ssl/certs/ca-certificates.crt:ro
+      - ${RL_JAR:?}:${RL_JAR_PATH:?}:ro
+    shm_size: 1g
+    # loki allowed 4g; RuneLite uses ~0.7-1.5 GB while playing (1.05 GB measured 2026-12-20). 3g since VM109 got 10 GiB.
+    mem_limit: 3g
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.runelite.loadbalancer.server.port=5800
+      - traefik.http.routers.runelite.rule=Host(`runelite.${DOMAIN:?}`) || Host(`runelite.isocloud.xyz`)
+      - traefik.http.routers.runelite.entrypoints=websecure
+      - traefik.http.routers.runelite.tls=true
+
+networks:
+  traefik:
+    external: true

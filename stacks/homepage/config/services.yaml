@@ -1,0 +1,422 @@
+---
+# https://gethomepage.dev/configs/services/
+# Rebuilt 2026-11-16. Tabs are set in settings.yaml (layout:). Previous version: config_backup_2026-11-16/.
+
+# ───────────── Home ─────────────
+- Favorites:
+    - Jellyfin:
+        icon: jellyfin.svg
+        href: https://jellyfin.local.isocloud.xyz
+    - Seerr:
+        icon: seerr.svg
+        href: https://seerr.local.isocloud.xyz
+    - Paperless:
+        icon: paperless.svg
+        href: https://paperless.local.isocloud.xyz
+    - Home Assistant:
+        icon: home-assistant.svg
+        href: https://ha.local.isocloud.xyz
+    - Proxmox:
+        icon: proxmox.svg
+        href: https://proxmox.local.isocloud.xyz
+    - Sonarr:
+        icon: sonarr.svg
+        href: https://sonarr.local.isocloud.xyz
+    - Radarr:
+        icon: radarr.svg
+        href: https://radarr.local.isocloud.xyz
+    - Kaneo:
+        icon: mdi-checkbox-marked-circle-outline
+        href: https://kaneo.local.isocloud.xyz
+    - Gotify:
+        icon: gotify.svg
+        href: https://gotify.local.isocloud.xyz
+
+- Servers:
+    - Proxmox host:
+        icon: proxmox.svg
+        href: https://proxmox.local.isocloud.xyz
+        widget:
+            type: proxmox
+            url: https://192.168.68.10:8006
+            username: {{HOMEPAGE_VAR_PROXMOX_USER}}
+            password: {{HOMEPAGE_VAR_PROXMOX_PASS}}
+            node: pve
+    - ProxMenux:
+        icon: mdi-console
+        description: Proxmox monitor
+        href: https://proxmenux.local.isocloud.xyz
+        siteMonitor: http://192.168.68.10:8008/
+
+- Guests:
+    - loki:
+        icon: mdi-snowflake
+        description: Powered off 2026-12-20 (wave 6), delete after 2027-01-19
+        proxmoxNode: pve
+        proxmoxVMID: 107
+        proxmoxType: qemu
+    - wizardtower:
+        icon: mdi-docker
+        description: Docker host (NixOS)
+        proxmoxNode: pve
+        proxmoxVMID: 109
+        proxmoxType: qemu
+    - Home Assistant VM:
+        icon: home-assistant.svg
+        description: HAOS
+        proxmoxNode: pve
+        proxmoxVMID: 101
+        proxmoxType: qemu
+    - fairyring:
+        icon: mdi-cloud-outline
+        description: Public edge (VPS)
+        href: https://pangolin.isocloud.xyz
+        siteMonitor: https://pangolin.isocloud.xyz
+    - Zigbee2MQTT:
+        icon: zigbee2mqtt.svg
+        description: LXC 103
+        proxmoxNode: pve
+        proxmoxVMID: 103
+        proxmoxType: lxc
+    - Mosquitto:
+        icon: mqtt.svg
+        description: LXC 104
+        proxmoxNode: pve
+        proxmoxVMID: 104
+        proxmoxType: lxc
+    - AdGuard Home:
+        icon: adguard-home.svg
+        description: LXC 105
+        proxmoxNode: pve
+        proxmoxVMID: 105
+        proxmoxType: lxc
+    - ops:
+        icon: mdi-console-network
+        description: Jump host and builder (NixOS)
+        proxmoxNode: pve
+        proxmoxVMID: 110
+        proxmoxType: qemu
+
+- Home:
+    - Home Assistant:
+        icon: home-assistant.svg
+        href: https://ha.local.isocloud.xyz
+        widget:
+            type: homeassistant
+            url: https://ha.local.isocloud.xyz
+            key: {{HOMEPAGE_VAR_HA_KEY}}
+            custom:
+                - template: "{{ states('sensor.ams_reader_active_import') | float(0) | round(1) }} kW"
+                  label: Power now
+                - template: "{{ states('sensor.ams_reader_current_day_used') | float(0) | round(1) }} kWh"
+                  label: Today
+                - template: "{{ states('sensor.ams_reader_current_month_peak_1') | float(0) | round(1) }} kW"
+                  label: Month peak
+                - template: "{{ state_attr('climate.ground_floor_living_room_heat_pump','current_temperature') }} °C · {{ states('climate.ground_floor_living_room_heat_pump') }}"
+                  label: Living room
+
+- Alerts:
+    - Recent alerts:
+        icon: gotify.svg
+        href: https://gotify.local.isocloud.xyz
+        widget:
+            type: customapi
+            url: https://gotify.local.isocloud.xyz/message?limit=5
+            headers:
+                X-Gotify-Key: {{HOMEPAGE_VAR_GOTIFY_CLIENT_KEY}}
+            refreshInterval: 30000
+            display: dynamic-list
+            mappings:
+                items: messages
+                name: message
+                label: date
+                format: relativeDate
+                limit: 5
+
+- Activity:
+    - Jellyfin:
+        icon: jellyfin.svg
+        href: https://jellyfin.local.isocloud.xyz
+        widget:
+            type: jellyfin
+            url: https://jellyfin.local.isocloud.xyz
+            key: {{HOMEPAGE_VAR_JELLYFIN_KEY}}
+            version: 2
+            enableBlocks: false
+            enableNowPlaying: true
+            enableUser: false
+            enableMediaControl: false
+            showEpisodeNumber: true
+    - qBittorrent:
+        icon: qbittorrent.svg
+        href: https://qbittorrent.local.isocloud.xyz
+        widget:
+            type: qbittorrent
+            url: https://qbittorrent.local.isocloud.xyz
+            username: {{HOMEPAGE_VAR_QBITTORRENT_USER}}
+            password: {{HOMEPAGE_VAR_QBITTORRENT_PASS}}
+    - Paperless:
+        icon: paperless.svg
+        href: https://paperless.local.isocloud.xyz
+        widget:
+            type: paperlessngx
+            url: https://paperless.local.isocloud.xyz
+            key: {{HOMEPAGE_VAR_PAPERLESS_KEY}}
+
+# ───────────── Media ─────────────
+- Streaming:
+    - Jellyfin:
+        icon: jellyfin.svg
+        href: https://jellyfin.local.isocloud.xyz
+        description: Movies and series
+        siteMonitor: https://jellyfin.local.isocloud.xyz
+    - Seerr:
+        icon: seerr.svg
+        href: https://seerr.local.isocloud.xyz
+        description: Requests
+        siteMonitor: https://seerr.local.isocloud.xyz
+        widget:
+            type: seerr
+            url: https://seerr.local.isocloud.xyz
+            key: {{HOMEPAGE_VAR_JELLYSEERR_KEY}}
+    - Jellystat:
+        icon: jellystat.svg
+        href: https://jellystat.local.isocloud.xyz
+        description: Watch statistics
+        siteMonitor: https://jellystat.local.isocloud.xyz
+    - Navidrome:
+        icon: navidrome.svg
+        href: https://navidrome.local.isocloud.xyz
+        description: Music
+        siteMonitor: https://navidrome.local.isocloud.xyz
+    - Audiobookshelf:
+        icon: audiobookshelf.svg
+        href: https://audiobookshelf.local.isocloud.xyz
+        description: Audiobooks and podcasts
+        siteMonitor: https://audiobookshelf.local.isocloud.xyz
+
+# ───────────── Downloads ─────────────
+- Automation:
+    - Sonarr:
+        icon: sonarr.svg
+        href: https://sonarr.local.isocloud.xyz
+        description: Series
+        siteMonitor: https://sonarr.local.isocloud.xyz
+    - Radarr:
+        icon: radarr.svg
+        href: https://radarr.local.isocloud.xyz
+        description: Movies
+        siteMonitor: https://radarr.local.isocloud.xyz
+    - Lidarr:
+        icon: lidarr.svg
+        href: https://lidarr.local.isocloud.xyz
+        description: Music
+        siteMonitor: https://lidarr.local.isocloud.xyz
+    - Bazarr:
+        icon: bazarr.svg
+        href: https://bazarr.local.isocloud.xyz
+        description: Subtitles
+        siteMonitor: https://bazarr.local.isocloud.xyz
+    - Prowlarr:
+        icon: prowlarr.svg
+        href: https://prowlarr.local.isocloud.xyz
+        description: Indexers
+        siteMonitor: https://prowlarr.local.isocloud.xyz
+    - Profilarr:
+        icon: profilarr.png
+        href: https://profilarr.local.isocloud.xyz
+        description: Quality profiles
+        siteMonitor: https://profilarr.local.isocloud.xyz
+
+- Clients:
+    - qBittorrent:
+        icon: qbittorrent.svg
+        href: https://qbittorrent.local.isocloud.xyz
+        description: Torrents
+        siteMonitor: https://qbittorrent.local.isocloud.xyz
+    - NZBGet:
+        icon: nzbget.svg
+        href: https://nzbget.local.isocloud.xyz
+        description: Usenet
+        siteMonitor: https://nzbget.local.isocloud.xyz
+    - QUI:
+        icon: qui.svg
+        href: https://qui.local.isocloud.xyz
+        description: qBittorrent UI
+        siteMonitor: https://qui.local.isocloud.xyz
+    - Autobrr:
+        icon: autobrr.svg
+        href: https://autobrr.local.isocloud.xyz
+        description: Release automation
+        siteMonitor: https://autobrr.local.isocloud.xyz
+    - Mousehole:
+        icon: mdi-tunnel-outline
+        href: https://mousehole.local.isocloud.xyz
+        description: Request proxy
+        siteMonitor: https://mousehole.local.isocloud.xyz
+
+# ───────────── Infrastructure ─────────────
+- Platform:
+    - Proxmox:
+        icon: proxmox.svg
+        href: https://proxmox.local.isocloud.xyz
+        description: Hypervisor
+        siteMonitor: https://proxmox.local.isocloud.xyz
+    - Traefik:
+        icon: traefik.svg
+        href: https://traefik.local.isocloud.xyz/
+        description: Reverse proxy
+        siteMonitor: https://traefik.local.isocloud.xyz/
+    - AdGuard Home:
+        icon: adguard-home.svg
+        href: https://adguard.local.isocloud.xyz
+        description: DNS
+        siteMonitor: https://adguard.local.isocloud.xyz
+        widget:
+            type: adguard
+            url: http://192.168.68.16
+            username: {{HOMEPAGE_VAR_ADGUARD_USER}}
+            password: {{HOMEPAGE_VAR_ADGUARD_PASS}}
+    - UniFi:
+        icon: unifi.svg
+        href: https://unifi.local.isocloud.xyz
+        description: Network
+        siteMonitor: https://unifi.local.isocloud.xyz
+    - Pangolin:
+        icon: pangolin.svg
+        href: https://pangolin.isocloud.xyz
+        description: Public tunnel
+        siteMonitor: https://pangolin.isocloud.xyz
+    - Pocket ID:
+        icon: pocket-id.svg
+        href: https://id.isocloud.xyz
+        description: Login (passkeys)
+        siteMonitor: https://id.isocloud.xyz
+    - Backrest:
+        icon: backrest.svg
+        href: https://backrest.local.isocloud.xyz
+        description: Backup browser
+        siteMonitor: https://backrest.local.isocloud.xyz
+
+- Notifications & sync:
+    - Gotify:
+        icon: gotify.svg
+        href: https://gotify.local.isocloud.xyz
+        description: Push
+        siteMonitor: https://gotify.local.isocloud.xyz
+    - ntfy:
+        icon: ntfy.svg
+        href: https://ntfy.local.isocloud.xyz
+        description: Push
+        siteMonitor: https://ntfy.local.isocloud.xyz
+
+- Smart home:
+    - Home Assistant:
+        icon: home-assistant.svg
+        href: https://ha.local.isocloud.xyz
+        description: Automation
+        siteMonitor: https://ha.local.isocloud.xyz
+    - Zigbee2MQTT:
+        icon: zigbee2mqtt.svg
+        href: https://z2m.local.isocloud.xyz
+        description: Zigbee bridge
+        siteMonitor: https://z2m.local.isocloud.xyz
+    - OpenKNX:
+        icon: knx.svg
+        href: https://openknx.local.isocloud.xyz
+        description: KNX editor and bus monitor
+        siteMonitor: https://openknx.local.isocloud.xyz
+
+- Tools:
+    - OpenSpeedTest:
+        icon: openspeedtest.png
+        href: https://openspeedtest.local.isocloud.xyz
+        description: Bandwidth test
+        siteMonitor: https://openspeedtest.local.isocloud.xyz
+    - Hermes:
+        icon: mdi-robot-happy-outline
+        href: https://hermes.local.isocloud.xyz
+        description: Agent dashboard
+        siteMonitor: https://hermes.local.isocloud.xyz
+
+# ───────────── Apps ─────────────
+- Productivity:
+    - Paperless-ngx:
+        icon: paperless.svg
+        href: https://paperless.local.isocloud.xyz
+        description: Documents
+        siteMonitor: https://paperless.local.isocloud.xyz
+    - Paperless-GPT:
+        icon: mdi-robot-outline
+        href: https://paperless-gpt.local.isocloud.xyz
+        description: AI review of documents
+        siteMonitor: http://paperless-gpt:8080 # container name: the normal address asks for a login
+    - Kaneo:
+        icon: mdi-checkbox-marked-circle-outline
+        href: https://kaneo.local.isocloud.xyz
+        description: Tasks and projects
+        siteMonitor: https://kaneo.local.isocloud.xyz
+    - Mealie:
+        icon: mealie.svg
+        href: https://mealie.local.isocloud.xyz
+        description: Recipes
+        siteMonitor: https://mealie.local.isocloud.xyz
+    - PairBasket:
+        icon: mdi-qrcode
+        href: https://pairbasket.local.isocloud.xyz
+        description: Smart-home pairing codes
+        siteMonitor: https://pairbasket.local.isocloud.xyz
+    - Obsidian-Ignis:
+        icon: obsidian.svg
+        href: https://obsidian-ignis.local.isocloud.xyz
+        description: Notes
+        siteMonitor: https://obsidian-ignis.local.isocloud.xyz
+    - BentoPDF:
+        icon: bentopdf.svg
+        href: https://bentopdf.local.isocloud.xyz
+        description: PDF tools
+        siteMonitor: https://bentopdf.local.isocloud.xyz
+
+- Personal:
+    - Vedlikehold:
+        icon: mdi-wrench-outline
+        href: https://vedlikehold.local.isocloud.xyz
+        description: House upkeep
+        siteMonitor: https://vedlikehold.local.isocloud.xyz
+    - Dnavviknord:
+        icon: mdi-clipboard-text-outline
+        href: https://dnavviknord.local.isocloud.xyz
+        description: Own app
+        siteMonitor: https://dnavviknord.local.isocloud.xyz
+    - Dawarich:
+        icon: dawarich.svg
+        href: https://dawarich.local.isocloud.xyz
+        description: Location history
+        siteMonitor: https://dawarich.local.isocloud.xyz
+    - AirTrail:
+        icon: air-trail.svg
+        href: https://airtrail.local.isocloud.xyz
+        description: Flights
+        siteMonitor: https://airtrail.local.isocloud.xyz
+    - IFS-migrering:
+        icon: mdi-database-arrow-right-outline
+        href: https://ifsmigrering.local.isocloud.xyz
+        description: Own app
+        siteMonitor: http://ifsmigrering:3000
+
+- Lab:
+    - RuneLite:
+        icon: mdi-sword
+        href: https://runelite.local.isocloud.xyz
+        description: Bolt + RuneLite (VNC :5900)
+        siteMonitor: https://runelite.local.isocloud.xyz
+    - Free Games Claimer Remaster:
+        icon: google-play-games.svg
+        href: https://fgcr.local.isocloud.xyz
+        description: Free games, remaster (v1.18)
+        siteMonitor: https://fgcr.local.isocloud.xyz
+    - Free Games Claimer:
+        icon: google-play-games.svg
+        href: https://fgc.local.isocloud.xyz
+        description: Steam + Microsoft Rewards
+        siteMonitor: http://fgc:7080/api/health

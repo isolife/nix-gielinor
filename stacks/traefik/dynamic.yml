@@ -1,0 +1,114 @@
+# Static routes for things that are not containers: Home Assistant, AdGuard, Proxmox, ProxMenux, Zigbee2MQTT, UniFi, Hermes.
+# Copied from asgard's /docker/stacks/traefik/dynamic.yml (2026-12-19) without the bridge routers and the runelite TCP router.
+# Certificates: the dashboard router on this Traefik requests *.<DOMAIN>, *.local.isocloud.xyz and *.isocloud.xyz (DNS-01), these
+# routers are served from that store by SNI. Needs a container recreate to reload (single-file mount).
+http:
+  routers:
+    haos:
+      rule: Host(`ha.local.isocloud.xyz`) || Host(`ha.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: haos
+      tls:
+        options: default
+    adguard:
+      rule: Host(`adguard.local.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: adguard
+      tls:
+        options: default
+    proxmox:
+      rule: Host(`proxmox.local.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: proxmox
+      tls:
+        options: default
+      middlewares:
+      - security-headers
+    proxmenux:
+      rule: Host(`proxmenux.local.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: proxmenux
+      tls:
+        options: default
+      middlewares:
+      - login@docker # stack login: Pocket ID, group admins
+      - security-headers
+    z2m:
+      rule: Host(`z2m.local.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: z2m
+      tls:
+        options: default
+    unifi:
+      rule: Host(`unifi.local.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: unifi
+      tls:
+        options: default
+      middlewares:
+      - security-headers
+    hermes:
+      rule: Host(`hermes.local.isocloud.xyz`) || Host(`hermes.isocloud.xyz`)
+      entryPoints:
+      - websecure
+      service: hermes
+      tls:
+        options: default
+  services:
+    haos:
+      loadBalancer:
+        servers:
+        - url: http://192.168.68.12:8123
+    adguard:
+      loadBalancer:
+        servers:
+        - url: http://192.168.68.16
+    proxmox:
+      loadBalancer:
+        servers:
+        - url: https://192.168.68.10:8006
+        passHostHeader: true
+        serversTransport: insecure-transport
+    proxmenux:
+      loadBalancer:
+        servers:
+        - url: http://192.168.68.10:8008
+    z2m:
+      loadBalancer:
+        servers:
+        - url: http://192.168.68.11:9442
+    unifi:
+      loadBalancer:
+        servers:
+        - url: https://192.168.1.1
+        passHostHeader: true
+        serversTransport: insecure-transport
+    hermes:
+      loadBalancer:
+        servers:
+        - url: http://192.168.68.17:9120
+  middlewares:
+    security-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+  serversTransports:
+    insecure-transport:
+      insecureSkipVerify: true
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      cipherSuites:
+      - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+      - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256

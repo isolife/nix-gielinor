@@ -1,0 +1,36 @@
+# PairBasket: vault for Matter / HomeKit / Z-Wave pairing codes. LAN only: no public name (it holds lock codes).
+# AUTH_MODE=apikey; API_KEY in secrets/wizardtower/pairbasket.yaml. SQLite in the data dir (vzdump + restic).
+# The entrypoint starts as root to chown /data, then drops to PUID:PGID.
+services:
+  pairbasket:
+    image: ghcr.io/minhaferzz/pairbasket:1.1.0@sha256:78c567ad283ecd2025bead437bc97eca4e1640c185628249f62aa8578ae5a1df
+    restart: unless-stopped
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Oslo
+      AUTH_MODE: apikey
+      API_KEY: ${API_KEY:?missing in the stack's sops file}
+      TRUSTED_PROXY_IPS: "172.16.1.0/24"
+      AUTO_TLS: "false"
+    volumes:
+      - ${STACK_DATA:?}/data:/data
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.pairbasket.loadbalancer.server.port=3000
+      - traefik.http.routers.pairbasket.rule=Host(`pairbasket.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.pairbasket.service=pairbasket
+      - traefik.http.routers.pairbasket.entrypoints=websecure
+      - traefik.http.routers.pairbasket.tls=true
+
+networks:
+  traefik:
+    external: true

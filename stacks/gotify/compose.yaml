@@ -1,0 +1,90 @@
+# Gotify server + iGotify (iOS push bridge). Ported from asgard (gotify 3.1.1, igotify v1.6.0.1).
+# Secrets (from this stack's sops file, secrets/wizardtower/gotify.yaml): GOTIFY_DEFAULTUSER_PASS (only used when the
+# database is empty), GOTIFY_CLIENT_TOKENS and SECNTFY_TOKENS (igotify).
+# igotify is in the "push" profile: it is started only when the host file sets COMPOSE_PROFILES=push. Two bridges
+# watching two gotify servers with the same client token would push every message to the phone twice, so it runs
+# on exactly one host at a time.
+services:
+  gotify:
+    image: docker.io/gotify/server:3.2.0@sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Europe/Oslo
+      GOTIFY_DEFAULTUSER_NAME: admin
+      GOTIFY_DEFAULTUSER_PASS: ${GOTIFY_DEFAULTUSER_PASS:?missing in the stack's sops file}
+      GOTIFY_PASSSTRENGTH: "12"
+      GOTIFY_REGISTRATION: "false"
+      # Docker networks of this host come from 172.16.0.0/13; without this every client IP logs as the proxy
+      GOTIFY_SERVER_TRUSTEDPROXIES: 172.16.0.0/13
+      # session cookies are HTTPS-only, so UI login must use the https hostname
+      GOTIFY_SERVER_SECURECOOKIE: "true"
+      # OIDC login via Pocket ID (D21 card 9, client Gotify, group family, PKCE). Pocket ID sends preferred_username=iso; the
+      # The personal Gotify user was renamed to iso on 2026-12-24 (apps/clients/tokens unchanged) and is linked by username on first
+      # login. No auto-register. User admin stays password-only (break-glass). LAN only: callback below.
+      GOTIFY_OIDC_ENABLED: "true"
+      GOTIFY_OIDC_ISSUER: https://id.isocloud.xyz
+      GOTIFY_OIDC_CLIENTID: 8e122c49-96f2-43b3-8574-14c9c3ff035f
+      GOTIFY_OIDC_CLIENTSECRET: ${GOTIFY_OIDC_CLIENTSECRET:?missing in the stack's sops file}
+      GOTIFY_OIDC_REDIRECTURL: https://gotify.${DOMAIN}/auth/oidc/callback
+      GOTIFY_OIDC_AUTOREGISTER: "false"
+      GOTIFY_OIDC_USERNAMECLAIM: preferred_username
+      GOTIFY_OIDC_LINK_BY_USERNAME: "true"
+      GOTIFY_OIDC_SCOPES: openid,profile,email
+    volumes:
+      - ${STACK_DATA:?}/data:/app/data
+    ports:
+      # Loopback only: reachable on the host for debugging, everything else goes through Traefik
+      - "127.0.0.1:8070:80"
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.gotify.loadbalancer.server.port=80
+      - traefik.http.routers.gotify.rule=Host(`gotify.${DOMAIN:?set via fleet.stacks.gotify.environment}`)
+      - traefik.http.routers.gotify.entrypoints=websecure
+      - traefik.http.routers.gotify.tls=true
+    # healthcheck ships with the image (curl --fail /health)
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  igotify:
+    image: ghcr.io/androidseb25/igotify-notification-assist:v1.6.1.1@sha256:0b1e9181290819305a28963ad0bdd650d72a19cc27d01070382973fa1436cf68
+    profiles: [push]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: Europe/Oslo
+      GOTIFY_CLIENT_TOKENS: ${GOTIFY_CLIENT_TOKENS:?missing in the stack's sops file}
+      SECNTFY_TOKENS: ${SECNTFY_TOKENS:?missing in the stack's sops file}
+      # service name on the stack's private network: stays internal, not routed or published
+      GOTIFY_URLS: http://gotify
+      ENABLE_CONSOLE_LOG: "true"
+      ENABLE_SCALAR_UI: "false"
+      ENABLE_USER_UI: "false"
+    depends_on:
+      gotify:
+        condition: service_healthy
+    volumes:
+      - ${STACK_DATA:?}/igotify:/app/data
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/Version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+networks:
+  traefik:
+    external: true

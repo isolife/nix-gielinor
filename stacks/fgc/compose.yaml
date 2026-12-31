@@ -1,0 +1,62 @@
+# Free Games Claimer (feldorn fork): the panel, claiming Steam and Microsoft only. Everything else stays in the
+# fgcr stack; never enable a store in both. Logins are done in the panel (no credentials here) and live in
+# ${STACK_DATA}/data. LAN only; no panel password, Pocket ID login in front (stack login).
+services:
+  fgc:
+    image: ghcr.io/feldorn/free-games-claimer:latest@sha256:b939ef5ee5a90b6c4059086dfa882938439c95963cddfd856583719063642116
+    restart: unless-stopped
+    # fixed, so Chrome's profile lock always names the same host
+    hostname: fgc
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Oslo
+      PUBLIC_URL: https://fgc.${DOMAIN:?set via fleet.stacks.fgc.environment}
+      NOVNC_URL: https://fgc-vnc.${DOMAIN}
+      # 0 = no scheduled runs; set from the host file once the stores are logged in
+      LOOP: ${FGC_LOOP:-0}
+      # Microsoft has its own daily run at a random time in this window; 0 hours = never
+      MS_SCHEDULE_START: "8"
+      MS_SCHEDULE_HOURS: ${FGC_MS_HOURS:-0}
+      STEAM_ACTIVE: "1"
+      MS_ACTIVE: "1"
+      PG_ACTIVE: "0"
+      EG_ACTIVE: "0"
+      FAB_ACTIVE: "0"
+      GOG_ACTIVE: "0"
+      AE_ACTIVE: "0"
+      JOYBUY_ACTIVE: "0"
+      UBISOFT_ACTIVE: "0"
+      HUMBLE_ACTIVE: "0"
+      FANATICAL_ACTIVE: "0"
+      PSN_ACTIVE: "0"
+      XBOX_ACTIVE: "0"
+      INDIEGALA_ACTIVE: "0"
+      LENOVO_ACTIVE: "0"
+    volumes:
+      - ${STACK_DATA:?}/data:/fgc/data
+    shm_size: 512m
+    mem_limit: 3g
+    security_opt:
+      - no-new-privileges=true
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.routers.fgc.rule=Host(`fgc.${DOMAIN}`)
+      - traefik.http.routers.fgc.entrypoints=websecure
+      - traefik.http.routers.fgc.tls=true
+      - traefik.http.routers.fgc.middlewares=login@docker # stack login: Pocket ID, group admins
+      - traefik.http.routers.fgc.service=fgc
+      - traefik.http.services.fgc.loadbalancer.server.port=7080
+      - traefik.http.routers.fgc-vnc.rule=Host(`fgc-vnc.${DOMAIN}`)
+      - traefik.http.routers.fgc-vnc.entrypoints=websecure
+      - traefik.http.routers.fgc-vnc.tls=true
+      - traefik.http.routers.fgc-vnc.middlewares=login@docker
+      - traefik.http.routers.fgc-vnc.service=fgc-vnc
+      - traefik.http.services.fgc-vnc.loadbalancer.server.port=6080
+    networks:
+      - traefik
+
+networks:
+  traefik:
+    external: true

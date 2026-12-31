@@ -1,0 +1,38 @@
+# ifsmigrering (own app, SvelteKit + SQLite). Ported from asgard. No secrets, so no sops file.
+# The image `ifsmigrering:local` is NOT pulled or built by `compose up`. It was copied from asgard (docker save | docker load; the
+# image that was running there, built from the clean master of github.com/isolife/ifsmigrering). To rebuild: clone that repo on
+# the host and `sudo docker build -t ifsmigrering:local .` (nix-built hosts have no source checkout; the repo is private).
+# Data: ${STACK_DATA}/data (app.db), ${STACK_DATA}/backup (one SQLite copy per day, the app keeps the last 30).
+services:
+  ifsmigrering:
+    image: ifsmigrering:local
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Oslo
+      # Read from the Traefik headers, so the forms also work when the Pangolin address arrives.
+      PROTOCOL_HEADER: x-forwarded-proto
+      HOST_HEADER: x-forwarded-host
+    volumes:
+      - ${STACK_DATA:?}/data:/data
+      - ${STACK_DATA:?}/backup:/backup
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g # large uploads are read into memory
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.ifsmigrering.loadbalancer.server.port=3000
+      - traefik.http.routers.ifsmigrering.rule=Host(`ifsmigrering.${DOMAIN:?set via fleet.stacks.ifsmigrering.environment}`)
+      - traefik.http.routers.ifsmigrering.entrypoints=websecure
+      - traefik.http.routers.ifsmigrering.tls=true
+      - traefik.http.routers.ifsmigrering.middlewares=login@docker # stack login: Pocket ID, group admins
+
+networks:
+  traefik:
+    external: true

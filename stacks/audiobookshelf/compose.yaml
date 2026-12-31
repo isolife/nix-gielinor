@@ -1,0 +1,32 @@
+# Audiobookshelf. Ported from asgard. Books and podcasts live on the /data disk (mounted read-write, as on asgard).
+# Login: local + OpenID Connect via Pocket ID (D21 card 6, 2026-12-23), configured in the web UI (Settings -> Authentication), so the
+# client secret lives in absdatabase.sqlite, not sops. Match existing users by username (iso has no email); auto register off,
+# no group claim (family is not an ABS role). Pocket ID client callbacks: /auth/openid/callback and /auth/openid/mobile-redirect on
+# both audiobookshelf.local.isocloud.xyz and audiobookshelf.isocloud.xyz. Undo: untick OpenID in the UI; local login stays on.
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:3.0.1@sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      TZ: Europe/Oslo
+    volumes:
+      - ${STACK_DATA:?}/config:/config
+      - ${STACK_DATA:?}/metadata:/metadata
+      - /data/media/books:/audiobooks
+      - /data/media/podcasts:/podcasts
+    mem_limit: 768m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.audiobookshelf.loadbalancer.server.port=80
+      - traefik.http.routers.audiobookshelf.rule=Host(`audiobookshelf.${DOMAIN:?set via fleet.stacks.<name>.environment}`) || Host(`audiobookshelf.isocloud.xyz`)
+      - traefik.http.routers.audiobookshelf.service=audiobookshelf
+      - traefik.http.routers.audiobookshelf.entrypoints=websecure
+      - traefik.http.routers.audiobookshelf.tls=true
+
+networks:
+  traefik:
+    external: true

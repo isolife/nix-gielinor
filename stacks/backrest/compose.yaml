@@ -1,0 +1,41 @@
+# Backrest: web UI for browsing and restoring the restic repos. A VIEWER ONLY: the backups are still made by fleet.backup
+# (restic-wizardtower) and pve-offsite on pve (restic-pve). Add no plans, and keep prune, check and forget schedules disabled.
+# Anyone logged in can delete snapshots. LAN only, never publish it. Set the user on the first visit.
+# Repos are added in the UI (kept in $STACK_DATA/config):
+#   rclone:OD-Private:Homelab-backup/restic-wizardtower  and  .../restic-pve
+#   env RESTIC_PASSWORD_FILE=/secrets/restic_password (no password in the config)
+# Restores go to $STACK_DATA/restore (/restore in the container); no live data is mounted.
+services:
+  backrest:
+    image: ghcr.io/garethgeorge/backrest:v1.15.1@sha256:6336dc6ec7d0daf4a2256235b1191e548d2d4d93bbd038e92fbb912822a37e5d
+    restart: unless-stopped
+    hostname: backrest
+    environment:
+      TZ: Europe/Oslo
+      BACKREST_DATA: /data
+      BACKREST_CONFIG: /config/config.json
+      XDG_CACHE_HOME: /cache
+      RCLONE_CONFIG: /rclone/rclone.conf
+    volumes:
+      - ${STACK_DATA:?}/data:/data
+      - ${STACK_DATA:?}/config:/config
+      - ${STACK_DATA:?}/cache:/cache
+      - ${STACK_DATA:?}/rclone:/rclone
+      - ${STACK_DATA:?}/restore:/restore
+      - /run/secrets/backup/restic_password:/secrets/restic_password:ro
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.backrest.loadbalancer.server.port=9898
+      - traefik.http.routers.backrest.rule=Host(`backrest.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.backrest.entrypoints=websecure
+      - traefik.http.routers.backrest.tls=true
+
+networks:
+  traefik:
+    external: true

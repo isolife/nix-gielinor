@@ -1,0 +1,53 @@
+# Free Games Claimer Remaster (P-Adamiec), v1.18. Ported from asgard. Claims free games for Epic, Prime, GOG, Steam, ... and
+# does an AliExpress check-in. Browser profiles (= the store logins) live in ${STACK_DATA}/data/browser.
+# Credentials: the stack's whole dotenv is in secrets/wizardtower/fgcr.yaml and handed to the container as env_file.
+# Only ONE host may run this at a time: two copies logging in to the same accounts from two IPs risks captchas and logouts.
+# It claims nothing by itself unless the host file sets FGCR_RUN_ON_STARTUP=true and FGCR_SCHEDULER_HOURS=12 (asgard's values).
+services:
+  fgcr:
+    image: ghcr.io/p-adamiec/free-games-claimer-remaster:v1.18@sha256:ca3a9d62fb894c4f4b03a05b0467d50144f6a084cf3a9844e4ee327fb8d604e6
+    restart: unless-stopped
+    # fixed, so Chrome's profile lock (<hostname>-<pid>) always names the same host
+    hostname: fgcr
+    tty: true
+    stdin_open: true
+    env_file:
+      - /run/secrets/stacks/fgcr/env
+    environment:
+      VNC_URL: https://fgcr.${DOMAIN:?set via fleet.stacks.fgcr.environment}
+      # Safe defaults = idle until the host file switches the schedule on. The app exits when nothing is scheduled
+      # (SCHEDULER_HOURS=0 and RUN_ON_STARTUP=false makes it stop and restart in a loop), so idle means "first run in a year".
+      RUN_ON_STARTUP: ${FGCR_RUN_ON_STARTUP:-false}
+      SCHEDULER_HOURS: ${FGCR_SCHEDULER_HOURS:-8760}
+      # steam and microsoft are claimed by the fgc stack; this overrides STORES in the dotenv
+      STORES: epic,prime,gog,ubisoft,legacy,fab,itchio,fanatical,indiegala
+    volumes:
+      # Browser profiles, fgc.db and used_*_codes.txt, owned by PUID/PGID 1000 (from the dotenv)
+      - ${STACK_DATA:?}/data:/fgc/data
+    # Hardening as the README's "Hardening the container" section
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges=true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    mem_limit: 3g # Chrome dies when memory runs short; the README asks for 2 GB or more
+    labels:
+      # One port serves both the control UI and noVNC (7080)
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.fgcr.loadbalancer.server.port=7080
+      - traefik.http.routers.fgcr.rule=Host(`fgcr.${DOMAIN}`)
+      - traefik.http.routers.fgcr.entrypoints=websecure
+      - traefik.http.routers.fgcr.tls=true
+    networks:
+      - traefik
+
+networks:
+  traefik:
+    external: true

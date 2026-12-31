@@ -1,0 +1,60 @@
+# AirTrail flight tracker + Postgres. Ported from asgard (airtrail v3.14.0, postgres 16).
+# Secrets (secrets/wizardtower/airtrail.yaml): DB_PASSWORD, OAUTH_CLIENT_SECRET.
+# Login is OIDC through Pocket ID (D21, id.isocloud.xyz; client AirTrail, group family). AirTrail allows ONE redirect URI, `https://airtrail.<DOMAIN>/login`, so the login only
+# works for the DOMAIN registered in Pocket ID (airtrail.local.isocloud.xyz). It links users by oauth_id (= the IdP sub): iso was re-pointed to
+# the Pocket ID user id on 2026-12-23 (old Authelia value in /root/airtrail-iso-oauthid-authelia.bak on wizardtower). On the rehearsal domain the page loads but login fails.
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: airtrail
+      POSTGRES_USER: airtrail
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?missing in the stack's sops file}
+    volumes:
+      - ${STACK_DATA:?}/db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airtrail -d airtrail"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - default
+
+  airtrail:
+    image: docker.io/johly/airtrail:v3.16.0@sha256:f864f8e7d47e2697675cf08196d8792a6a3fdc10a8e2a48fe9d20918766be167
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Oslo
+      ORIGIN: https://airtrail.${DOMAIN:?set via fleet.stacks.airtrail.environment}
+      DB_URL: postgres://airtrail:${DB_PASSWORD}@db:5432/airtrail
+      UPLOAD_LOCATION: /app/uploads
+      BODY_SIZE_LIMIT: 20M
+      OAUTH_ENABLED: "true"
+      OAUTH_ISSUER_URL: https://id.isocloud.xyz/.well-known/openid-configuration
+      OAUTH_CLIENT_ID: 11f9c29d-ed7d-45da-985b-ccbf5b4a931e
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:?missing in the stack's sops file}
+      OAUTH_TOKEN_ENDPOINT_AUTH_METHOD: client_secret_basic
+      OAUTH_SCOPE: openid profile email
+      OAUTH_AUTO_REGISTER: "false"
+      OAUTH_BUTTON_TEXT: Log in with Pocket ID
+    volumes:
+      # airline icons and other uploads
+      - ${STACK_DATA:?}/uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.airtrail.loadbalancer.server.port=3000
+      - traefik.http.routers.airtrail.rule=Host(`airtrail.${DOMAIN}`)
+      - traefik.http.routers.airtrail.entrypoints=websecure
+      - traefik.http.routers.airtrail.tls=true
+
+networks:
+  traefik:
+    external: true

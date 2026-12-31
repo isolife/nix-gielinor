@@ -1,0 +1,72 @@
+# Traefik dynamic config for Pangolin's own dashboard. Everything else (each resource's routers, badger auth,
+# redirects) comes from Pangolin over the HTTP provider. Plain file, no secrets.
+http:
+  middlewares:
+    redirect-to-https:
+      redirectScheme:
+        scheme: https
+    security-headers:
+      headers:
+        contentTypeNosniff: true
+        customFrameOptionsValue: SAMEORIGIN
+        customResponseHeaders:
+          Server: ""
+          X-Forwarded-Proto: https
+          X-Powered-By: ""
+        forceSTSHeader: true
+        hostsProxyHeaders:
+          - X-Forwarded-Host
+        referrerPolicy: strict-origin-when-cross-origin
+        sslProxyHeaders:
+          X-Forwarded-Proto: https
+        stsIncludeSubdomains: true
+        stsPreload: true
+        stsSeconds: 63072000
+
+  routers:
+    main-app-router-redirect:
+      entryPoints: [web]
+      middlewares: [redirect-to-https]
+      rule: Host(`pangolin.isocloud.xyz`)
+      service: next-service
+    next-router:
+      entryPoints: [websecure]
+      middlewares: [security-headers]
+      rule: Host(`pangolin.isocloud.xyz`) && !PathPrefix(`/api/v1`)
+      service: next-service
+      tls: &tls
+        certResolver: letsencrypt
+        domains:
+          - main: isocloud.xyz
+            sans: ["*.isocloud.xyz"]
+    api-router:
+      entryPoints: [websecure]
+      middlewares: [security-headers]
+      rule: Host(`pangolin.isocloud.xyz`) && PathPrefix(`/api/v1`)
+      service: api-service
+      tls: *tls
+    ws-router:
+      entryPoints: [websecure]
+      middlewares: [security-headers]
+      rule: Host(`pangolin.isocloud.xyz`)
+      service: api-service
+      tls: *tls
+
+  services:
+    next-service:
+      loadBalancer:
+        servers:
+          - url: http://pangolin:3002
+    api-service:
+      loadBalancer:
+        servers:
+          - url: http://pangolin:3000
+
+tcp:
+  serversTransports:
+    pp-transport-v1:
+      proxyProtocol:
+        version: 1
+    pp-transport-v2:
+      proxyProtocol:
+        version: 2

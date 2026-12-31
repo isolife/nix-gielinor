@@ -1,0 +1,50 @@
+# Jellystat (Jellyfin statistics) + Postgres 15. Ported from asgard.
+# Secrets (secrets/wizardtower/jellystat.yaml): DB_PASSWORD (new), JWT_SECRET (as on asgard, keeps sessions).
+# The Jellyfin address is stored in the database (app_config.JF_HOST); the restore is followed by an UPDATE to http://jellyfin:8096.
+services:
+  db:
+    image: postgres:15.20@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?missing in the stack's sops file}
+    volumes:
+      - ${STACK_DATA:?}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+
+  jellystat:
+    image: cyfershepard/jellystat:1.1.12@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?missing in the stack's sops file}
+      POSTGRES_IP: db
+      POSTGRES_PORT: "5432"
+      JWT_SECRET: ${JWT_SECRET:?missing in the stack's sops file}
+      TZ: Europe/Oslo
+    volumes:
+      - ${STACK_DATA:?}/backup-data:/app/backend/backup-data
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 768m
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.jellystat.loadbalancer.server.port=3000
+      - traefik.http.routers.jellystat.rule=Host(`jellystat.${DOMAIN:?set via fleet.stacks.<name>.environment}`)
+      - traefik.http.routers.jellystat.service=jellystat
+      - traefik.http.routers.jellystat.entrypoints=websecure
+      - traefik.http.routers.jellystat.tls=true
+
+networks:
+  traefik:
+    external: true

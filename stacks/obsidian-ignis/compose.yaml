@@ -1,0 +1,28 @@
+# Obsidian Ignis (web Obsidian). Ported from asgard (nobbe/ignis 0.8.18).
+# Vaults: $VAULTS (default /data/obsidian/vaults on the data disk). PROXY_ALLOW_PRIVATE_HOSTS=192.168.68.13 is dropped: it only needs the RAM vault.
+services:
+  obsidian-ignis:
+    image: nobbe/ignis:0.9.2@sha256:d5ebd8f6ece03302a3788fd1e2b967594dcd803939fb024956e0a3ea00b3270f
+    restart: unless-stopped
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - ${VAULTS:-/data/obsidian/vaults}:/vaults
+      - ${STACK_DATA:?}/data:/app/data
+      - ${STACK_DATA:?}/obsidian-app:/app/obsidian-app
+    mem_limit: 768m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.obsidian-ignis.loadbalancer.server.port=8080
+      - traefik.http.routers.obsidian-ignis.rule=Host(`obsidian-ignis.${DOMAIN:?set via fleet.stacks.<name>.environment}`) || Host(`obsidian-ignis.isocloud.xyz`)
+      - traefik.http.routers.obsidian-ignis.service=obsidian-ignis
+      - traefik.http.routers.obsidian-ignis.entrypoints=websecure
+      - traefik.http.routers.obsidian-ignis.tls=true
+
+networks:
+  traefik:
+    external: true

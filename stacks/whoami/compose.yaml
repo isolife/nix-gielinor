@@ -1,0 +1,24 @@
+# Smoke test: answers with request headers. Reachable through Traefik at whoami.${DOMAIN}
+# and directly on the host's loopback (127.0.0.1:8081).
+services:
+  whoami:
+    image: traefik/whoami:v1.12.0@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44 # digest = what ran on 2026-12-20 (audit #8)
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.routers.whoami.rule=Host(`whoami.${DOMAIN:?set via fleet.stacks.whoami.environment}`)
+      - traefik.http.routers.whoami.entrypoints=websecure
+      - traefik.http.routers.whoami.tls=true
+
+networks:
+  traefik:
+    external: true

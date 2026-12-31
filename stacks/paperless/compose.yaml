@@ -1,0 +1,188 @@
+# Paperless-ngx with PostgreSQL 18, Redis, Gotenberg and Tika, plus paperless-gpt and paperless-mcp. Ported from asgard (three stacks there).
+# Secrets (secrets/wizardtower/paperless.yaml): PAPERLESS_SECRET_KEY, PAPERLESS_DBPASS (new random value; asgard's db password was
+# the default "paperless"), PAPERLESS_SOCIALACCOUNT_PROVIDERS (Pocket ID OIDC, provider_id pocketid, D21; iso re-linked 2026-12-23, old uid /root/paperless-iso-uid-authelia.bak), PAPERLESS_API_TOKEN, ANTHROPIC_API_KEY.
+# Services get exactly the secrets they need through ${VAR} interpolation, not a shared env_file.
+# paperless-gpt and paperless-mcp are in profile `llm`: off until the host file sets COMPOSE_PROFILES=llm. They would otherwise
+# poll (and spend API credits on) the rehearsal copy at the same time as asgard's.
+# Tika stays on 3.x: Tika 4 removed an endpoint paperless needs, mails then fail silently (see homelab-knowledge).
+services:
+  broker:
+    image: docker.io/library/redis:8@sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
+    restart: unless-stopped
+    volumes:
+      - ${STACK_DATA:?}/redis:/data
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+
+  db:
+    image: docker.io/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    restart: unless-stopped
+    volumes:
+      - ${STACK_DATA:?}/pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${PAPERLESS_DBPASS:?missing in the stack's sops file}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paperless -d paperless"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 768m
+
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg:8.40.0@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    restart: unless-stopped
+    # The chromium route converts .eml files. No external content (tracking pixels) and no javascript.
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=^file:///tmp/.*"
+      # Both start lazily on the first conversion; without these they then stay up forever (~550 MB idle). A cold start
+      # costs a few seconds on the next conversion.
+      - "--chromium-idle-shutdown-timeout=5m"
+      - "--libreoffice-idle-shutdown-timeout=5m"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+
+  tika:
+    image: docker.io/apache/tika:3.4.0.0@sha256:9f3e5bb9da4229a971a4839416b3204499f20668ee834fa741a6a7504bbea7bf
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+      tika:
+        condition: service_started
+    volumes:
+      - ${STACK_DATA:?}/data:/usr/src/paperless/data
+      - ${STACK_DATA:?}/media:/usr/src/paperless/media
+      - ${STACK_DATA:?}/export:/usr/src/paperless/export
+      - ${STACK_DATA:?}/consume:/usr/src/paperless/consume
+    environment:
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?missing in the stack's sops file}
+      PAPERLESS_DBPASS: ${PAPERLESS_DBPASS}
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS: ${PAPERLESS_SOCIALACCOUNT_PROVIDERS:?missing in the stack's sops file}
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: db
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      PAPERLESS_TIME_ZONE: Europe/Oslo
+      PAPERLESS_OCR_LANGUAGE: nor
+      PAPERLESS_OCR_LANGUAGES: nor
+      PAPERLESS_USE_X_FORWARD_HOST: "true"
+      PAPERLESS_USE_X_FORWARD_PORT: "true"
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS: "false"
+      # Names: the LAN name of the stack's DOMAIN and the public name (Pangolin, via the bridge on asgard until wave 4)
+      PAPERLESS_URL: https://paperless.${DOMAIN:?set via fleet.stacks.paperless.environment}
+      PAPERLESS_ALLOWED_HOSTS: paperless.${DOMAIN},paperless.isocloud.xyz,localhost,127.0.0.1,webserver
+      PAPERLESS_CORS_ALLOWED_HOSTS: https://paperless.isocloud.xyz,https://paperless.${DOMAIN}
+      PAPERLESS_CSRF_TRUSTED_ORIGINS: https://paperless.isocloud.xyz,https://paperless.${DOMAIN}
+    mem_limit: 2g
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.paperless.loadbalancer.server.port=8000
+      - traefik.http.routers.paperless.rule=Host(`paperless.${DOMAIN}`) || Host(`paperless.isocloud.xyz`)
+      - traefik.http.routers.paperless.entrypoints=websecure
+      - traefik.http.routers.paperless.tls=true
+
+  paperless-gpt:
+    profiles: [llm]
+    image: icereed/paperless-gpt:v0.31.0@sha256:d668941a829552cc0eddbc7c22506b3480dfbf61bd0d6eae881ad9fcfe2de70c
+    restart: unless-stopped
+    depends_on:
+      - webserver
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      PAPERLESS_API_TOKEN: ${PAPERLESS_API_TOKEN:?missing in the stack's sops file}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?missing in the stack's sops file}
+      PAPERLESS_BASE_URL: http://webserver:8000
+      PAPERLESS_PUBLIC_URL: https://paperless.${DOMAIN}
+      # Review queue: tag a document paperless-gpt to send it to manual review
+      MANUAL_TAG: paperless-gpt
+      AUTO_TAG: paperless-gpt-auto
+      CREATE_NEW_TAGS: "false"
+      LLM_PROVIDER: anthropic
+      LLM_MODEL: claude-sonnet-5-5
+      LLM_LANGUAGE: Norwegian
+      # OCR via Claude vision; triggered per document with tag paperless-gpt-ocr-auto
+      OCR_PROVIDER: llm
+      VISION_LLM_PROVIDER: anthropic
+      VISION_LLM_MODEL: claude-sonnet-5-5
+      OCR_PROCESS_MODE: image
+      OCR_SKIP_DIGITAL_PAGES: "true"
+      OCR_LIMIT_PAGES: "0"
+      # Test phase: rewrite the content field only, no PDF upload/versioning yet
+      PDF_UPLOAD: "false"
+      LOG_LEVEL: info
+    volumes:
+      - ${STACK_DATA:?}/gpt/prompts:/app/prompts
+      - ${STACK_DATA:?}/gpt/config:/app/config
+      - ${STACK_DATA:?}/gpt/db:/app/db
+    mem_limit: 512m
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.paperless-gpt.loadbalancer.server.port=8080
+      - traefik.http.routers.paperless-gpt.rule=Host(`paperless-gpt.${DOMAIN}`)
+      - traefik.http.routers.paperless-gpt.entrypoints=websecure
+      - traefik.http.routers.paperless-gpt.tls=true
+      # No login of its own, and it can read and rewrite every document: Pocket ID in front (stack login, group admins)
+      - traefik.http.routers.paperless-gpt.middlewares=login@docker
+
+  paperless-mcp:
+    profiles: [llm]
+    image: ghcr.io/barryw/paperlessmcp:v0.14.0@sha256:e3724b6db89eb4de857a72048a74e29e1a9780bcfd6e20ba33825dbab1743656
+    restart: unless-stopped
+    depends_on:
+      - webserver
+    environment:
+      PAPERLESS_BASE_URL: http://webserver:8000
+      PAPERLESS_API_TOKEN: ${PAPERLESS_API_TOKEN:?missing in the stack's sops file}
+    # No authentication of its own and it holds the API token (can search, read and DELETE every document).
+    # Reachable on loopback (:5000) and through Traefik ONLY for Hermes (192.168.68.17/32, ipallowlist) at https://paperless-mcp.<domain>/mcp.
+    ports:
+      - "127.0.0.1:5000:5000"
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.paperless-mcp.loadbalancer.server.port=5000
+      - traefik.http.routers.paperless-mcp.rule=Host(`paperless-mcp.${DOMAIN:?}`)
+      - traefik.http.routers.paperless-mcp.service=paperless-mcp
+      - traefik.http.routers.paperless-mcp.entrypoints=websecure
+      - traefik.http.routers.paperless-mcp.tls=true
+      - traefik.http.routers.paperless-mcp.middlewares=paperless-mcp-allow
+      - traefik.http.middlewares.paperless-mcp-allow.ipallowlist.sourcerange=192.168.68.17/32
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+
+networks:
+  traefik:
+    external: true

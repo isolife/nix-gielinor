@@ -1,0 +1,36 @@
+# dnavviknord (own app, SvelteKit + SQLite). Ported from asgard. No secrets.
+# The image `dnavviknord:local` is NOT built by `compose up`: it was copied from asgard (docker save | docker load; the image running
+# there, built 2026-11-17 from the clean master of github.com/isolife/dnavviknord). Rebuild: clone that private repo, `docker build -t dnavviknord:local .`.
+# Data: ${STACK_DATA}/data (SQLite + files), ${STACK_DATA}/backup (daily copy, 30 kept by the app).
+# Reachable on the LAN name and, through Pangolin, on dnavviknord.isocloud.xyz. The app reads x-forwarded-proto/host, so no fixed ORIGIN.
+services:
+  dnavviknord:
+    image: dnavviknord:local
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Oslo
+      PROTOCOL_HEADER: x-forwarded-proto
+      HOST_HEADER: x-forwarded-host
+    volumes:
+      - ${STACK_DATA:?}/data:/data
+      - ${STACK_DATA:?}/backup:/backup
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.dnavviknord.loadbalancer.server.port=3000
+      - traefik.http.routers.dnavviknord.rule=Host(`dnavviknord.${DOMAIN:?set via fleet.stacks.dnavviknord.environment}`) || Host(`dnavviknord.isocloud.xyz`)
+      - traefik.http.routers.dnavviknord.entrypoints=websecure
+      - traefik.http.routers.dnavviknord.tls=true
+
+networks:
+  traefik:
+    external: true

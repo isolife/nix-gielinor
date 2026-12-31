@@ -1,0 +1,81 @@
+# Pangolin on fairyring (the VPS): the dashboard, Gerbil (WireGuard endpoints for newt sites and olm clients)
+# and Traefik (every public name). Host side: modules/hosts/nixos/fairyring/_pangolin.nix, which renders
+# Pangolin's config.yml and Traefik's static config from sops and passes these paths:
+#   TRAEFIK_STATIC   Traefik static config (holds the Pangolin config token), sops template
+#   TRAEFIK_DYNAMIC  dynamic_config.yml from this directory, by store path (a change recreates traefik)
+#   CF_TOKEN_FILE    Cloudflare DNS token for the wildcard certificate (DNS-01), sops secret
+#   BADGER_SRC       the badger plugin source (Nix store), loaded as a local plugin: no download at start
+# State is ${STACK_DATA}/config: Pangolin's database, gerbil's key, Let's Encrypt (letsencrypt/acme.json).
+# Same three containers as Pangolin's installer (install/config/docker-compose.yml at the pinned version).
+# Upgrades: read Pangolin's release notes first (DB migrations have no way back), back up ${STACK_DATA}.
+services:
+  pangolin:
+    image: docker.io/fosrl/pangolin:1.28.3@sha256:4c584321065bf8b3be177a30592f91e28e088c50ea5b2e3649438c463a13edc3
+    restart: unless-stopped
+    volumes:
+      - ${STACK_DATA}/config:/app/config
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/api/v1/"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+    # Integration API on the host's loopback only: not public, not through Traefik; ops uses an ssh tunnel
+    ports:
+      - "127.0.0.1:3003:3003"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+
+  gerbil:
+    image: docker.io/fosrl/gerbil:1.6.1@sha256:03f61662b13d711e2c5f54238deaafe898a718d72dcec38cf0041ad4b932d9d2
+    restart: unless-stopped
+    depends_on:
+      pangolin:
+        condition: service_healthy
+    command:
+      - --reachableAt=http://gerbil:3004
+      - --generateAndSaveKeyTo=/var/config/key
+      - --remoteConfig=http://pangolin:3001/api/v1/
+    volumes:
+      - ${STACK_DATA}/config:/var/config
+    cap_add:
+      - NET_ADMIN
+    # Exposed on purpose: this is the public entry point. TCP 80/443 are filtered to Norway by the host (nftables
+    # prerouting, before Docker's DNAT); the WireGuard ports are open to all.
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+      - "0.0.0.0:51820:51820/udp"
+      - "0.0.0.0:21820:21820/udp"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+
+  traefik:
+    image: docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+    restart: unless-stopped
+    depends_on:
+      pangolin:
+        condition: service_healthy
+      gerbil:
+        condition: service_started
+    # Shares gerbil's network namespace: the published ports above are Traefik's
+    network_mode: service:gerbil
+    command:
+      - --configFile=/etc/traefik/traefik_config.yml
+    environment:
+      CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_token
+    volumes:
+      - ${TRAEFIK_STATIC:?set by the fairyring host module}:/etc/traefik/traefik_config.yml:ro
+      - ${TRAEFIK_DYNAMIC:?set by the fairyring host module}:/etc/traefik/dynamic_config.yml:ro
+      - ${CF_TOKEN_FILE:?set by the fairyring host module}:/run/secrets/cf_dns_token:ro
+      - ${BADGER_SRC:?set by the fairyring host module}:/plugins-local/src/github.com/fosrl/badger:ro
+      - ${STACK_DATA}/config/letsencrypt:/letsencrypt
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--configFile=/etc/traefik/traefik_config.yml"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m

@@ -1,0 +1,35 @@
+# Homepage dashboard (gethomepage). Ported from asgard. Pinned to v2.7.0 on purpose: custom.css is coupled to its DOM class names
+# (see D17); Renovate is told to leave it alone. No Docker socket (D17).
+# Config (services, widgets, theme) is in ./config in git; API keys and passwords are {{HOMEPAGE_VAR_*}} placeholders resolved from the
+# stack's sops dotenv (secrets/wizardtower/homepage.yaml), which reaches the container as env_file.
+services:
+  homepage:
+    image: ghcr.io/gethomepage/homepage:v2.7.0@sha256:19c5c09184458a41b7b5915e71463a39f36cd33540f41bdbed008791b8182d5f
+    restart: unless-stopped
+    env_file:
+      - /run/secrets/stacks/homepage/env
+    environment:
+      TZ: Europe/Oslo
+      HOMEPAGE_ALLOWED_HOSTS: home.${DOMAIN:?set via fleet.stacks.homepage.environment},localhost:3500
+      PUID: "1000"
+      PGID: "1000"
+      # config is a read-only store path here, so no log file in it
+      LOG_TARGETS: stdout
+    volumes:
+      - ./config:/app/config:ro
+    ports:
+      # Loopback only: reachable on the host for debugging, everything else goes through Traefik
+      - "127.0.0.1:3500:3000"
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.homepage.loadbalancer.server.port=3000
+      - traefik.http.routers.homepage.rule=Host(`home.${DOMAIN}`)
+      - traefik.http.routers.homepage.entrypoints=websecure
+      - traefik.http.routers.homepage.tls=true
+
+networks:
+  traefik:
+    external: true

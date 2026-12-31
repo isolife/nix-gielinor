@@ -1,0 +1,32 @@
+# Lets `sops secrets/<host>.yaml` and `sops updatekeys` work on an existing file.
+# Recipients: operator key (Mac), recovery key (1Password), and each host's own key (from its SSH host key).
+# One rule per host (wizardtower, ops, fairyring): only that host's key, never another host's.
+# Recipient lists must match between rules; copy the operator + recovery lines when adding a host.
+creation_rules:
+  - path_regex: secrets/wizardtower\.yaml$
+    key_groups:
+      - age:
+          - age1ymkpgcgrq5948nqsfyrjs7sj7kzr2af774l5mptdqk4tsml5nagqprz6qx   # operator (Mac)
+          - age1r6m6075nv34paakjks05x7njhlnqfac02x84zsgxh79qne63lvxq4vu9ph   # recovery (1Password)
+          - age1n2wmd7chtnst7g4d58ra6uxrqqedjgt9kqjkjg3yjln8fefzl9mqkcxdkv   # wizardtower host key
+  # per-stack files: secrets/wizardtower/<stack>.yaml, same recipients
+  - path_regex: secrets/wizardtower/.*\.yaml$
+    key_groups:
+      - age:
+          - age1ymkpgcgrq5948nqsfyrjs7sj7kzr2af774l5mptdqk4tsml5nagqprz6qx   # operator (Mac)
+          - age1r6m6075nv34paakjks05x7njhlnqfac02x84zsgxh79qne63lvxq4vu9ph   # recovery (1Password)
+          - age1n2wmd7chtnst7g4d58ra6uxrqqedjgt9kqjkjg3yjln8fefzl9mqkcxdkv   # wizardtower host key
+  # ops (VM110): secrets/ops/<name>.yaml
+  - path_regex: secrets/ops/.*\.yaml$
+    key_groups:
+      - age:
+          - age1ymkpgcgrq5948nqsfyrjs7sj7kzr2af774l5mptdqk4tsml5nagqprz6qx   # operator (Mac)
+          - age1r6m6075nv34paakjks05x7njhlnqfac02x84zsgxh79qne63lvxq4vu9ph   # recovery (1Password)
+          - age1vn6e036dxlypj5q6nmxl4hkfu7a9wq3yqg2dynf5urdwg8twxvvqwzwej0   # ops host key
+  # fairyring (the VPS, formerly bifrost): secrets/fairyring.yaml. NOT ops: the internet-facing box's secrets stay off the LAN builder.
+  - path_regex: secrets/fairyring\.yaml$
+    key_groups:
+      - age:
+          - age1ymkpgcgrq5948nqsfyrjs7sj7kzr2af774l5mptdqk4tsml5nagqprz6qx   # operator (Mac)
+          - age1r6m6075nv34paakjks05x7njhlnqfac02x84zsgxh79qne63lvxq4vu9ph   # recovery (1Password)
+          - age1vj59xtagt4wm4wz094583kq8eu7nne9qaxda768wy4q4yeg409zstuf5sl   # fairyring host key (ssh-to-age of its ed25519 host key)

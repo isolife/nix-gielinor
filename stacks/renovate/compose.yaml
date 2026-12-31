@@ -1,0 +1,23 @@
+# Self-hosted Renovate: opens PRs for pinned images and flake.lock in isolife/nix-gielinor. A one-shot job, not a service:
+# the stack is installed but not started (autostart = false); fleet.jobs.renovate runs `compose run --rm renovate` every night.
+# Moved from asgard 2026-12-20. Token: secrets/wizardtower/renovate.yaml (RENOVATE_TOKEN, a GitHub token).
+services:
+  renovate:
+    image: ghcr.io/renovatebot/renovate:45.59.1@sha256:37c3d096c292b6ceae286c3de2b1403cbf759baf3e1e4915ed83fba87286405a
+    profiles: ["run"]
+    restart: "no"
+    env_file:
+      - /run/secrets/stacks/renovate/env
+    environment:
+      TZ: Europe/Oslo
+      RENOVATE_CONFIG_FILE: /config/config.js
+      # 1 = open PRs; anything else = dry run that logs what it would do and changes nothing
+      RENOVATE_LIVE: ${RENOVATE_LIVE:-0}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - ./config.js:/config/config.js:ro
+      - renovate-cache:/tmp/renovate
+    mem_limit: 1g
+
+volumes:
+  renovate-cache:

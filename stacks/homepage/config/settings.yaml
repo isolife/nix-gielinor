@@ -1,0 +1,85 @@
+# https://gethomepage.dev/configs/settings/
+# Minimal home page, rebuilt 2026-11-16 (see custom.css / custom.js; light/dark follows the device).
+title: home.lab
+
+# Default only; custom.js switches to the device's light/dark preference.
+theme: dark
+color: slate
+
+headerStyle: clean
+statusStyle: dot
+fullWidth: false
+hideVersion: true
+disableCollapse: true
+useEqualHeights: false
+showSearch: false
+
+# Tabs. Group names must match services.yaml exactly.
+layout:
+  Favorites:
+    tab: Home
+    style: row
+    columns: 5
+  Servers:
+    tab: Home
+    style: row
+    columns: 1
+  Guests:
+    tab: Home
+    style: row
+    columns: 4
+  Home:
+    tab: Home
+    style: row
+    columns: 1
+  Alerts:
+    tab: Home
+    style: row
+    columns: 1
+  Activity:
+    tab: Home
+    style: row
+    columns: 3
+
+  Streaming:
+    tab: Media
+    style: row
+    columns: 3
+  Automation:
+    tab: Downloads
+    style: row
+    columns: 3
+  Clients:
+    tab: Downloads
+    style: row
+    columns: 3
+
+  Platform:
+    tab: Infrastructure
+    style: row
+    columns: 3
+  Notifications & sync:
+    tab: Infrastructure
+    style: row
+    columns: 3
+  Smart home:
+    tab: Infrastructure
+    style: row
+    columns: 3
+  Tools:
+    tab: Infrastructure
+    style: row
+    columns: 3
+
+  Productivity:
+    tab: Apps
+    style: row
+    columns: 3
+  Personal:
+    tab: Apps
+    style: row
+    columns: 3
+  Lab:
+    tab: Apps
+    style: row
+    columns: 3

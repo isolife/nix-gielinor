@@ -1,0 +1,63 @@
+# Pocket ID login in front of apps that have none of their own (oauth2-proxy as Traefik forward-auth).
+# Protect an app: add the label `traefik.http.routers.<app>.middlewares=login@docker` to its router. The app must sit under
+# *.local.isocloud.xyz (cookie domain). Everyone in Pocket ID group `admins` gets in, nobody else.
+# Fails closed: with this stack or Pocket ID down, the protected apps are not reachable (sessions already open survive Pocket ID).
+# Pocket ID client "Login proxy", callback https://login.<DOMAIN>/oauth2/callback.
+# Secrets (secrets/wizardtower/login.yaml, stacks.login.env): CLIENT_SECRET, COOKIE_SECRET (new value = everyone logs in again).
+# It only guards the way through Traefik: container names on the docker network and published ports bypass it.
+services:
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    restart: unless-stopped
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: Pocket ID
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://id.isocloud.xyz
+      OAUTH2_PROXY_CLIENT_ID: 0b8fc783-bc1d-4352-976b-1d0d855208c0
+      OAUTH2_PROXY_CLIENT_SECRET: ${CLIENT_SECRET:?missing in the stack's sops file}
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?missing in the stack's sops file}
+      OAUTH2_PROXY_REDIRECT_URL: https://login.${DOMAIN:?set via fleet.stacks.login.environment}/oauth2/callback
+      OAUTH2_PROXY_SCOPE: openid email profile groups
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # Who: the group decides (also ticked on the client in Pocket ID), not the mail domain
+      OAUTH2_PROXY_ALLOWED_GROUPS: admins
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      # One session for all protected apps, 7 days
+      OAUTH2_PROXY_COOKIE_NAME: __Secure-login
+      OAUTH2_PROXY_COOKIE_DOMAINS: .${DOMAIN}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .${DOMAIN}
+      OAUTH2_PROXY_COOKIE_EXPIRE: 168h
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_HTTPONLY: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST: "true"
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST_LIMIT: "5"
+      OAUTH2_PROXY_SESSION_COOKIE_MINIMAL: "true"
+      # Forward-auth: 202 = let through, otherwise straight to Pocket ID; API calls get a plain 401 instead of a redirect
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_API_ROUTES: ^/api/
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_TRUSTED_PROXY_IPS: 172.16.1.0/24
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    networks:
+      traefik:
+        aliases:
+          - login-proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik
+      - traefik.http.services.login.loadbalancer.server.port=4180
+      - traefik.http.routers.login.rule=Host(`login.${DOMAIN}`)
+      - traefik.http.routers.login.entrypoints=websecure
+      - traefik.http.routers.login.tls=true
+      - traefik.http.middlewares.login.forwardauth.address=http://login-proxy:4180/
+
+networks:
+  traefik:
+    external: true

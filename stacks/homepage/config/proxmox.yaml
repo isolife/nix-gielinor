@@ -1,0 +1,9 @@
+---
+# pve:
+#   url: https://proxmox.host.or.ip:8006
+#   token: username@pam!Token ID
+#   secret: secret
+pve: # must match your actual Proxmox node name
+  url: https://192.168.68.10:8006
+  token: {{HOMEPAGE_VAR_PROXMOX_USER}}
+  secret: {{HOMEPAGE_VAR_PROXMOX_PASS}}
