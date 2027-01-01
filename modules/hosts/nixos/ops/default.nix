@@ -159,6 +159,10 @@ in
         Host hermes hermesagent
           HostName 192.168.68.17
           User hermes
+        # The desktop PC: off when not in use. Windows has the same address
+        Host varrock
+          HostName 192.168.68.24
+          User iso
         # One shared connection per alias: a deploy opens many, which set off UniFi's EMERGING_SCAN alerts. %n (the alias), not %C:
         # both GitHub aliases are git@github.com and would share a socket, so the wrong deploy key. Tunnels (ssh -N) keep their own
         # connection, or they would die with the shared one. A shared connection hides a lockout: after an ssh or firewall change on
