@@ -20,7 +20,8 @@ services:
       # A fixed 16:9 desktop that the browser scales, rather than one that resizes the game with the window
       DISPLAY_WIDTH: "1088"
       DISPLAY_HEIGHT: "612"
-      XVNC_SERVER_CUSTOM_PARAMS: -AcceptSetDesktopSize=0
+      # UseBlacklist=0: all browsers reach Xvnc through one socket, so one tab left at the password prompt locks out the rest
+      XVNC_SERVER_CUSTOM_PARAMS: -AcceptSetDesktopSize=0 -UseBlacklist=0
       VNC_PASSWORD: ${VNC_PASSWORD:?missing in the stack's sops file}
     ports:
       - "192.168.68.13:5900:5900"
