@@ -13,6 +13,7 @@ let
       authorizedKeys = [
         config.sshKeys.mac
         config.sshKeys.ops
+        config.sshKeys.varrock
       ];
     };
     state.version = "26.11";
