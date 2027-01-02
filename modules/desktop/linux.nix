@@ -24,6 +24,9 @@
 
       networking.networkmanager.enable = true;
 
+      # English programs, Norwegian dates: 24-hour clock, day before month, week starts on Monday
+      i18n.extraLocaleSettings.LC_TIME = "nb_NO.UTF-8";
+
       services.xserver.xkb.layout = "no";
       # The Norwegian layout at the disk passphrase prompt too
       console.earlySetup = true;
