@@ -59,6 +59,15 @@ in
       53317 # LocalSend
     ];
 
+    # `ssh ops`: the jump host, which reaches the other servers by name
+    programs.ssh.extraConfig = ''
+      Host ops
+        HostName 192.168.68.21
+        User iso
+    '';
+    programs.ssh.knownHosts."192.168.68.21".publicKey =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILC5K9G9itqQr7TsL3a5ptqnb2e7NRRMbthyuo3ag+jL";
+
     sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
     fleet.backup = {
       enable = builtins.pathExists backupSecret;

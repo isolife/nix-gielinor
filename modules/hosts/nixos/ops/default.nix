@@ -14,6 +14,8 @@ let
       authorizedKeys = [
         # The Mac's ~/.ssh/id_ed25519.pub
         config.sshKeys.mac
+        # The desktop PC
+        config.sshKeys.varrock
         # Hermes (LXC 108): this host is Hermes' jump host, its ssh alias lands here
         config.sshKeys.hermes
       ];
