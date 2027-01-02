@@ -6,8 +6,8 @@
     let
       # Defaults for COSMIC, one file per setting. A choice made in COSMIC Settings is saved in ~/.config/cosmic and wins.
       defaults = {
-        # Without input, in ms. COSMIC's own defaults are 15 and 30 minutes. Settings has no 45 minutes to show for the screen.
-        "com.system76.CosmicIdle/v1/screen_off_time" = "Some(2700000)"; # 45 minutes
+        # Without input, in ms. COSMIC's own defaults are 15 and 30 minutes. Settings has no 20 minutes to show for the screen.
+        "com.system76.CosmicIdle/v1/screen_off_time" = "Some(1200000)"; # 20 minutes
         "com.system76.CosmicIdle/v1/suspend_on_ac_time" = "Some(3600000)"; # 1 hour
 
         "com.system76.CosmicAppletTime/v1/military_time" = "true"; # 24-hour clock
