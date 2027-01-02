@@ -1,7 +1,12 @@
 # What is installed on varrock. Already there from other modules: git, curl, rsync, ripgrep, jq, btop (base/packages.nix);
 # kitty and claude-code (home/kitty.nix, home/claude.nix); bat, eza, fzf, zoxide (home/cli.nix).
 # Something you need once: `, <command>` runs it from nixpkgs without installing it (`, tor-browser`).
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 {
   programs = {
@@ -13,6 +18,14 @@
       polkitPolicyOwners = [ config.host.user.name ]; # unlock with the login password
     };
   };
+
+  # Default browser. A choice made on the PC is saved in ~/.config/mimeapps.list and wins.
+  xdg.mime.defaultApplications = lib.genAttrs [
+    "text/html"
+    "application/xhtml+xml"
+    "x-scheme-handler/http"
+    "x-scheme-handler/https"
+  ] (_: "brave-browser.desktop");
 
   environment.systemPackages = with pkgs; [
     # Browsers
