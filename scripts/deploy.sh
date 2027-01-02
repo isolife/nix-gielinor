@@ -4,7 +4,7 @@
 #
 #   deploy.sh <host> [user@target] [builder]
 #     host     wizardtower | ops | fairyring | ...  (nixosConfigurations.<host>)
-#     target   default iso@<host> (the ssh alias). Deploying the machine you're on (ops) switches locally, no ssh.
+#     target   default iso@<host> (the ssh alias), deploy@varrock for the desktop. Deploying the machine you're on (ops) switches locally, no ssh.
 #     builder  local   (default) build here (needs x86_64-linux Nix: ops), nix copy, switch on the host
 #              target  build on the host itself
 #              ssh://user@host  build on another machine and copy the result
@@ -34,7 +34,10 @@ set -euo pipefail
 
 name="${1:?usage: deploy.sh <host> [user@target] [builder]}"
 target="${2:-}"
-[[ -n "$target" ]] || target="iso@$name"
+if [[ -z "$target" ]]; then
+  target="iso@$name"
+  [[ "$name" != varrock ]] || target="deploy@varrock" # iso has no passwordless sudo on the desktop
+fi
 builder="${3:-local}"
 confirm_hosts="${CONFIRM_HOSTS:-fairyring}"
 confirm="${CONFIRM:-0}"

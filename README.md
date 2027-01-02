@@ -9,7 +9,7 @@ Nix config for the owner's servers, Mac and desktop PC. On the servers Nix manag
 | `wizardtower` | The Docker host | Proxmox VM109, `192.168.68.18` + `.13` (front door), 6 cores / 10 GiB | Every LAN stack (31 compose stacks + the Renovate job), Hermes' MCP servers, nightly DB dumps, off-host backup, Renovate |
 | `fairyring` | Internet-facing VPS (formerly `bifrost`) | RackNerd KVM, 1 vCPU / 1 GiB, static IPv4 | `stacks/pangolin` only: Pangolin + Gerbil + Traefik for every public `*.isocloud.xyz` name |
 | `lumbridge` | The owner's Mac (`MacOS` in nix-fleet until 2026-12) | MacBook Air, nix-darwin | GUI apps from Homebrew, CLI tools and dotfiles from Nix. Everything about it: `~/homelab/fleet/lumbridge.md` |
-| `varrock` | The owner's desktop PC. **Not installed yet** | At home, NixOS next to Windows on another disk | COSMIC, NVIDIA, games. Switches itself. Everything about it: `~/homelab/fleet/varrock.md` |
+| `varrock` | The owner's desktop PC | At home, NixOS next to Windows on another disk | COSMIC, NVIDIA, games. Deployed from ops, or switches itself. Everything about it: `~/homelab/fleet/varrock.md` |
 
 Background and decisions live in `isolife/homelab` (`CLAUDE.md`, `DECISIONS.md`; D19 = fairyring, D22 = the Mac).
 The old repo `isolife/nix-fleet` is archived (read-only); it holds the config of the parked loki.
@@ -130,7 +130,7 @@ containers: the script names it, retries it once after 30 s and exits 1 if it st
 - Rollback: `sudo nixos-rebuild switch --rollback`, or the boot menu (Proxmox console; RackNerd VNC for fairyring,
   where iso keeps a console password).
 - The Mac isn't deployed from ops: `git pull` and `just mac-switch` on the Mac. `nix flake check` on ops evaluates it.
-- varrock isn't either: `git pull` and `just os-switch` on the PC.
+- varrock: `just deploy varrock` while the PC is on, or `git pull` and `just os-switch` on the PC.
 - Other builders: `deploy.sh <host> <user@target> target|ssh://builder|sync` (build on the host, on another machine,
   or rsync + `nixos-rebuild` on the host). fairyring's 1 GiB can't build: keep the default (`local`).
 

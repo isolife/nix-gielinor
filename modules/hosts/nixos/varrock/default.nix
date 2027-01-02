@@ -24,7 +24,7 @@ let
 in
 {
   # varrock: the owner's desktop PC at home. COSMIC, NVIDIA, games. NixOS has its own encrypted disk; Windows (ETS6) stays on
-  # another one. It builds and switches itself (`just os-switch`); ops only evaluates it.
+  # another one. ops deploys it (`just deploy varrock`), or the PC switches itself (`just os-switch`).
   flake.nixosConfigurations.varrock = inputs.nixpkgs.lib.nixosSystem {
     modules = with config.flake.modules.nixos; [
       base
@@ -46,6 +46,7 @@ in
       ./_hardware.nix
       ./_disko.nix
       ./_apps.nix
+      (import ./_deploy.nix { opsKey = config.sshKeys.ops; })
     ];
 
     inherit host;
