@@ -26,9 +26,12 @@
   boot.loader.efi.canTouchEfiVariables = true;
 
   # Gigabyte B550: the PCIe ports for the NVMe disk and the graphics card wake the PC right after it goes to sleep.
-  # They may no longer wake it; keyboard, mouse and power button still can. Same rule as nixos-hardware's gigabyte/b550.
+  # They may no longer wake it. Same rule as nixos-hardware's gigabyte/b550.
+  # The Logitech receiver may not either: a touch of the mouse woke the PC. The MX Keys keyboard is on the same receiver, so
+  # only the Keychron keyboard and the power button wake it. `bind` too, because usbhid turns wakeup on when it loads.
   services.udev.extraRules = ''
     ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x1022", ATTR{device}=="0x1483", ATTR{power/wakeup}="disabled"
+    ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="046d", ATTR{idProduct}=="c52b", ATTR{power/wakeup}="disabled"
   '';
 
   # Windows keeps the hardware clock in local time; without this its clock is off after every boot of NixOS
