@@ -15,7 +15,7 @@
     ops = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHF34HuU0eCD9z33CUHE/8aN8WvRIVvU3gr07q5NXFT8 ops-iso@ops";
     # Hermes (LXC 108): ops as jump host, wizardtower's restricted mcp user
     hermes = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKJu5/NxnFhaK7fQn4Bthgcb/Y2wbxB51fUM1QRTPJdz hermes@hermesagent";
-    # Varrock 
+    # Varrock
     varrock = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAJbQH/YUIc09FP4iuuuuFbOUUUVkYhe0JoGrDnbncVr iso@varrock";
   };
 }
